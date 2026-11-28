@@ -31,7 +31,8 @@ s.deletePatients([id]); assert.strictEqual(s.snapshot().patients.length, 0);
 // report
 const { defaultReport, sanitizeReport, evaluate, buildHtml } = require('../lib/report');
 const dr = defaultReport();
-assert.strictEqual(dr.pages.length, 9);
+assert.strictEqual(dr.pages.length, 10);
+assert.strictEqual(dr.pages[0].type, 'overview');
 const eas = dr.pages.find((x) => x.id === 'p-eastman');
 assert.strictEqual(eas.groups.reduce((n, g) => n + g.rows.length, 0), 15);
 assert.strictEqual(evaluate({ value: '85', min: '80', max: '84', unit: '' }).dir, 'high');
@@ -39,10 +40,10 @@ assert.strictEqual(evaluate({ value: '79', min: '80', max: '84', unit: '' }).dir
 assert.strictEqual(evaluate({ value: '82', min: '80', max: '84', unit: '' }).level, 'ok');
 assert.strictEqual(evaluate({ value: '', min: '80', max: '84', unit: '' }), null);
 const bad = sanitizeReport({ v: 3, pages: [{ type: 'evil' }, { type: 'xray', title: '<b>' }] });
-assert.strictEqual(bad.pages.length, 1);
-assert.strictEqual(sanitizeReport({ v: 2 }).pages.length, 9);
+assert.strictEqual(bad.pages.length, 2); assert.strictEqual(bad.pages[0].type, 'overview');
+assert.strictEqual(sanitizeReport({ v: 2 }).pages.length, 10);
 const s3 = new Store(path.join(tmp, 'db3')); const pid = s3.savePatient({ name: 'س', gender: 'ذكر', examTypes: ['بانوراما'], doctor: 'د' }).id;
-const rp = defaultReport(); rp.disclaimer = 'ملاحظة <script>'; rp.pages[1].groups[0].rows[0].value = '90';
+const rp = defaultReport(); rp.disclaimer = 'ملاحظة <script>'; rp.pages[2].groups[0].rows[0].value = '90';
 const saved = s3.saveReport(pid, rp); assert.strictEqual(new Store(path.join(tmp, 'db3')).getPatient(pid).report.disclaimer, saved.disclaimer);
 const light = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'light', fontsCss: '', images: {} });
 const dark = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'dark', fontsCss: '', images: {} });
@@ -55,4 +56,6 @@ assert.deepStrictEqual(ex.map((x) => x.name + '=' + x.value), ['SNA=80.6', 'SNB=
 const tx = imp.toProposal(imp.parseText('SNA 79-85 80.6\nANB 3 +/- 1 4.4\nrandom 5', tg));
 assert.strictEqual(tx[0].value, '80.6'); assert.strictEqual(tx[0].min, '79'); assert.strictEqual(tx[1].max, '4');
 assert.strictEqual(imp.parseText('nothing here 12', tg).length, 0);
+const ov = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'light', fontsCss: '', images: {}, qr: '<svg id="qrx"></svg>', caseCode: 'DRC-ABC', signerName: 'Dr X' });
+assert.ok(ov.includes('DRC-ABC') && ov.includes('Dr X') && ov.includes('out of range') && ov.includes('id="qrx"'));
 console.log('smoke ok');

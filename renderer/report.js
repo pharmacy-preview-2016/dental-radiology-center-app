@@ -1,6 +1,7 @@
 'use strict';
 // Report editor: editable tables / normal ranges, light + dark preview, PDF export, white print.
 Object.assign(ICON, {
+  send: '<path d="M22 2L11 13M22 2l-7 20-4-9-9-4z"/>',
   upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
   report: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7M9 9h2"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
@@ -12,7 +13,7 @@ Object.assign(ICON, {
 });
 
 const TONE_NAMES = { teal: 'تركوازي', sky: 'أزرق', violet: 'بنفسجي', rose: 'وردي', amber: 'عنبري', slate: 'رمادي' };
-const TYPE_LABEL = { xray: 'صور الأشعة', analysis: 'جدول قياسات', summary: 'ملخص الحالة', photos: 'صور فوتوغرافية' };
+const TYPE_LABEL = { overview: 'ملخص أول التقرير + QR + توقيع', xray: 'صور الأشعة', analysis: 'جدول قياسات', summary: 'ملخص الحالة', photos: 'صور فوتوغرافية' };
 const numOf = (v) => { const n = parseFloat(String(v).replace(',', '.')); return String(v).trim() !== '' && Number.isFinite(n) ? n : null; };
 function cmpState(r) {
   const v = numOf(r.value), lo = numOf(r.min), hi = numOf(r.max);
@@ -26,6 +27,7 @@ async function openReport(p) {
   try {
     rep = p.report && p.report.v === 3 ? JSON.parse(JSON.stringify(p.report)) : await window.api.defaultReport();
   } catch (e) { return fail(e); }
+  if (!rep.pages.some((x) => x.type === 'overview')) rep.pages.unshift({ id: 'p-overview', type: 'overview', on: true, kicker: 'CASE OVERVIEW', title: 'Case Overview', subtitle: 'Summary of the measured values', slots: [] });
   let theme = 'light';
   let timer = null, saveTimer = null;
   const open = new Set([rep.pages[0] && rep.pages[0].id]);
@@ -41,6 +43,8 @@ async function openReport(p) {
         <div class="seg thseg" id="thseg"><div class="o" data-t="light">${svg('sun', 14)}فاتح</div><div class="o" data-t="dark">${svg('moon', 14)}غامق</div></div>
         <div class="menuwrap"><button class="btn primary" id="rPdf">${svg('pdf', 14)}تصدير PDF</button>
           <div class="menu" id="pdfMenu"><button data-m="light">نسخة فاتحة</button><button data-m="dark">نسخة غامقة</button><button data-m="both">النسختين مع بعض</button></div></div>
+        <div class="menuwrap"><button class="btn ghost" id="rSend">${svg('send', 14)}إرسال للدكتور</button>
+          <div class="menu" id="sendMenu"><button data-v="whatsapp">واتساب</button><button data-v="email">إيميل</button><button data-v="file">حفظ الملف بس</button></div></div>
         <button class="btn ghost" id="rPrint" title="الطباعة دايمًا على خلفية بيضاء">${svg('printer', 14)}طباعة (أبيض)</button>
         <button class="btn ghost" id="rImport">${svg('upload', 14)}استيراد قياسات</button>
         <button class="btn ghost" id="rClose">${svg('x', 14)}إغلاق</button>
@@ -66,7 +70,7 @@ async function openReport(p) {
     let h = `<div class="g3"><div class="field"><label>العنوان الصغير</label><input class="inp ltr" data-p="${pi}" data-k="kicker" value="${esc(pg.kicker)}"></div>
       <div class="field"><label>العنوان</label><input class="inp ltr" data-p="${pi}" data-k="title" value="${esc(pg.title)}"></div>
       <div class="field"><label>العنوان الفرعي</label><input class="inp ltr" data-p="${pi}" data-k="subtitle" value="${esc(pg.subtitle)}"></div></div>`;
-    if (pg.slots) {
+    if (pg.slots && pg.type !== 'overview') {
       h += `<div class="eh2">الصور (${pg.slots.length})</div>` + pg.slots.map((s, si) => `<div class="slrow"><input class="inp ltr" data-p="${pi}" data-sl="${si}" data-k="label" value="${esc(s.label)}"><select class="inp" data-p="${pi}" data-sl="${si}" data-k="fileId">${imgOpts(s.fileId)}</select><button class="ib" data-sdel="${pi}:${si}" title="حذف">${svg('x', 13)}</button></div>`).join('') +
         `<button class="btn ghost sm" data-sadd="${pi}">${svg('plus', 13)}إضافة خانة صورة</button>` + (imgFiles.length ? '' : '<div class="hint">مفيش صور JPG أو PNG للمريض. ارفعها من "رفع صور" وهتظهر هنا.</div>');
     }
@@ -159,8 +163,19 @@ async function openReport(p) {
     menu.classList.remove('open');
     try {
       await flush();
-      const files = await window.api.exportPdf(p.id, rep, b.dataset.m);
+      const files = await withBusy('جاري إنشاء ملف PDF…', () => window.api.exportPdf(p.id, rep, b.dataset.m));
       if (files && files.length) { toast(files.length > 1 ? 'تم حفظ النسختين (فاتح وغامق)' : 'تم حفظ ملف PDF'); window.api.showFile(files[0]).catch(() => {}); }
+    } catch (er) { fail(er); }
+  }));
+  const smenu = $('#sendMenu');
+  $('#rSend').onclick = (e) => { e.stopPropagation(); smenu.classList.toggle('open'); };
+  root.addEventListener('click', () => smenu.classList.remove('open'));
+  $$('#sendMenu button').forEach((b) => (b.onclick = async () => {
+    smenu.classList.remove('open');
+    try {
+      await flush();
+      const r = await withBusy('جاري تجهيز ملف PDF…', () => window.api.sendReport(p.id, rep, b.dataset.v));
+      toast(r.opened ? 'اتفتح ' + (r.opened === 'whatsapp' ? 'واتساب' : 'الإيميل') + '. اسحب ملف الـ PDF من المجلد اللي اتفتح وحطه في الرسالة (مش بيتّرفق تلقائي).' : 'تم حفظ الملف في: ' + r.file);
     } catch (er) { fail(er); }
   }));
   $('#rPrint').onclick = async () => { try { await flush(); const r = await window.api.printReport(p.id, rep); if (r && r.ok === false && r.why && r.why !== 'cancelled') toast('فشلت الطباعة: ' + r.why, true); } catch (er) { fail(er); } };

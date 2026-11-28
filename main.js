@@ -1,4 +1,4 @@
-const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron');
+const { app, BrowserWindow, ipcMain, dialog, shell, Menu, nativeImage } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./lib/store');
@@ -26,6 +26,15 @@ function getFontsCss() {
   return fontsCss;
 }
 
+function qrSvg(text) {
+  const q = require('qrcode').create(text, { errorCorrectionLevel: 'M' });
+  const n = q.modules.size, d = q.modules.data;
+  let path = '';
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (d[y * n + x]) path += `M${x} ${y}h1v1h-1z`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges"><path fill="#000" d="${path}"/></svg>`;
+}
+const caseCode = (p) => 'DRC-' + String(p.id).toUpperCase();
+
 function reportHtml(pid, report, theme) {
   const p = store.getPatient(pid);
   if (!p) throw new Error('المريض غير موجود');
@@ -40,7 +49,7 @@ function reportHtml(pid, report, theme) {
   }
   let photo = '';
   if (p.photo && p.photo.kind !== 'DICOM') { try { photo = images[p.photo.id] || toUrl(p.photo); } catch (e) {} }
-  return buildHtml({ patient: p, report: rep, center: store.data.settings.centerName, theme, fontsCss: getFontsCss(), images, photo, logo: '' });
+  return buildHtml({ patient: p, report: rep, center: store.data.settings.centerName, theme, fontsCss: getFontsCss(), images, photo, logo: store.data.settings.logo || '', signature: store.data.settings.signature || '', signerName: store.data.settings.signerName || '', qr: qrSvg(caseCode(p)), caseCode: caseCode(p) });
 }
 
 async function withHiddenWindow(html, fn) {
@@ -144,6 +153,44 @@ app.whenReady().then(() => {
     return r.filePath;
   }));
 
+
+
+  ipcMain.handle('brand:pick', wrap(async () => {
+    const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg'] }] });
+    if (r.canceled || !r.filePaths[0]) return null;
+    let img = nativeImage.createFromPath(r.filePaths[0]);
+    if (img.isEmpty()) throw new Error('مش قادر أقرا الصورة');
+    const sz = img.getSize();
+    if (sz.width > 600) img = img.resize({ width: 600 });
+    return 'data:image/png;base64,' + img.toPNG().toString('base64');
+  }));
+  // One-click send: saves the white PDF, then opens WhatsApp / mail. A desktop app without a server cannot attach files
+  // to WhatsApp Web or mailto, so the PDF is revealed in its folder for drag and drop.
+  ipcMain.handle('report:send', wrap(async (pid, rep, via) => {
+    const p = store.getPatient(pid);
+    if (!p) throw new Error('المريض غير موجود');
+    const doc = store.data.doctors.find((d) => d.name === p.doctor) || {};
+    const dir = path.join(app.getPath('documents'), 'Dental Radiology Reports');
+    fs.mkdirSync(dir, { recursive: true });
+    const stamp = new Date().toISOString().slice(0, 10);
+    const file = path.join(dir, `${safeName(p.name)}-report-${stamp}.pdf`);
+    const buf = await withHiddenWindow(reportHtml(pid, rep, 'light'), (w) => w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }));
+    fs.writeFileSync(file, buf);
+    const subject = `Radiology report: ${p.name}`;
+    const body = `Dear ${p.doctor},\n\nPlease find the radiology report for ${p.name} attached.\n\n${store.data.settings.centerName}`;
+    let opened = '';
+    if (via === 'whatsapp') {
+      let ph = String(doc.phone || '').replace(/[^\d]/g, '');
+      if (ph.startsWith('00')) ph = ph.slice(2); else if (ph.startsWith('0')) ph = '20' + ph.slice(1);
+      if (!ph) throw new Error('رقم تليفون الدكتور مش مسجل. ضيفه من تبويب الأطباء.');
+      await shell.openExternal(`https://wa.me/${ph}?text=${encodeURIComponent(body)}`); opened = 'whatsapp';
+    } else if (via === 'email') {
+      if (!doc.email) throw new Error('إيميل الدكتور مش مسجل. ضيفه من تبويب الأطباء.');
+      await shell.openExternal(`mailto:${encodeURIComponent(doc.email)}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`); opened = 'email';
+    }
+    shell.showItemInFolder(file);
+    return { file, opened };
+  }));
 
   // ---- measurement import (one entry per source type; the type is chosen by the user's tab, never guessed)
   let ocrChild = null;

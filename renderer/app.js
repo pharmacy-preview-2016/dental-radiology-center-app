@@ -76,12 +76,21 @@ function filtered(archived) {
   const days = { d7: 7, d30: 30, d365: 365 }[S.fDate];
   return S.db.patients.filter((p) => {
     if (!!p.archived !== archived) return false;
-    if (q && !(p.name.toLowerCase().includes(q) || (p.phone || '').includes(q))) return false;
+    if (q && !matchQ(p, q)) return false;
     if (S.fExam && !p.examTypes.includes(S.fExam)) return false;
     if (S.fDoc && p.doctor !== S.fDoc) return false;
     if (days && now - new Date(p.createdAt).getTime() > days * 864e5) return false;
     return true;
   }).sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+function matchQ(p, q) {
+  if (p.name.toLowerCase().includes(q) || (p.phone || '').includes(q) || (p.doctor || '').toLowerCase().includes(q)) return true;
+  if (q.startsWith('drc-')) return ('drc-' + p.id).toLowerCase() === q || ('drc-' + p.id).toLowerCase().startsWith(q);
+  // dates: 2026-11-28, 28/11/2026, 28-11-2026, 11/2026, 2026
+  const d = new Date(p.createdAt); const dd = String(d.getDate()).padStart(2, '0'), mm = String(d.getMonth() + 1).padStart(2, '0'), yy = d.getFullYear();
+  const forms = [`${yy}-${mm}-${dd}`, `${dd}/${mm}/${yy}`, `${dd}-${mm}-${yy}`, `${mm}/${yy}`, `${yy}-${mm}`, String(yy)];
+  return /^[\d\/\-]+$/.test(q) && forms.some((f) => f.startsWith(q) || f === q || (q.length >= 4 && f.includes(q)));
 }
 
 function statsHtml() {
@@ -105,7 +114,7 @@ function renderPatients(archive) {
     ? `<button class="btn ghost" id="bRestore">${svg('restore', 14)}استرجاع من الأرشيف</button><button class="btn ghost" id="bDel">${svg('trash', 14)}حذف نهائي</button>`
     : `<button class="btn primary" id="bAdd">${svg('plus', 14)}إضافة مريض</button><button class="btn ghost" id="bEdit">${svg('edit', 14)}تعديل</button><button class="btn ghost" id="bImport">${svg('upload', 14)}رفع صور</button><button class="btn ghost" id="bReport">${svg('report', 14)}تقرير</button><button class="btn ghost" id="bDel">${svg('trash', 14)}حذف</button><button class="btn ghost" id="bArch">${svg('box', 14)}أرشفة</button>`;
   $('#content').innerHTML = `
-  <div class="toolbar">${toolbar}<div class="search">${svg('search', 14)}<input id="q" placeholder="بحث بالاسم أو رقم التليفون…" value="${esc(S.q)}"></div></div>
+  <div class="toolbar">${toolbar}<div class="search">${svg('search', 14)}<input id="q" placeholder="بحث: الاسم، التليفون، التاريخ (28/11/2026)، أو كود الحالة DRC-…" value="${esc(S.q)}"></div></div>
   ${archive ? '' : statsHtml()}
   <div class="main">
     <div class="tablewrap">
@@ -126,7 +135,8 @@ function renderPatients(archive) {
     </div>
     <div class="side" id="side"></div>
   </div>`;
-  $('#q').oninput = (e) => { S.q = e.target.value; const pos = e.target.selectionStart; renderPatients(archive); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); };
+  let qt = null;
+  $('#q').oninput = (e) => { S.q = e.target.value; const pos = e.target.selectionStart; clearTimeout(qt); qt = setTimeout(() => { renderPatients(archive); const i = $('#q'); i.focus(); i.setSelectionRange(pos, pos); }, 120); };
   $('#fExam').onchange = (e) => { S.fExam = e.target.value; renderPatients(archive); };
   $('#fDoc').onchange = (e) => { S.fDoc = e.target.value; renderPatients(archive); };
   $('#fDate').onchange = (e) => { S.fDate = e.target.value; renderPatients(archive); };
@@ -297,10 +307,11 @@ function openDoctorForm(d) {
   const close = modal(`<div class="ch"><div><div class="t1">${d ? 'تعديل دكتور' : 'إضافة دكتور'}</div></div></div>
   <div class="cb"><div class="field full"><label>الاسم <span class="req">*</span></label><input class="inp" id="dName" value="${esc(d?.name)}"></div>
   <div class="field"><label>العيادة</label><input class="inp" id="dClinic" value="${esc(d?.clinic)}"></div>
-  <div class="field"><label>التليفون</label><input class="inp" id="dPhone" style="direction:ltr;text-align:right" value="${esc(d?.phone)}"></div></div>
+  <div class="field"><label>التليفون (واتساب)</label><input class="inp" id="dPhone" style="direction:ltr;text-align:right" value="${esc(d?.phone)}"></div>
+  <div class="field full"><label>الإيميل</label><input class="inp" id="dEmail" style="direction:ltr;text-align:right" value="${esc(d?.email)}"></div></div>
   <div class="cf"><button class="btn primary" id="ok">حفظ</button><button class="btn ghost" id="no">إلغاء</button></div>`, 'small');
   $('#no').onclick = close;
-  $('#ok').onclick = async () => { try { const data = await window.api.saveDoctor({ id: d?.id, name: $('#dName').value, clinic: $('#dClinic').value, phone: $('#dPhone').value }); close(); await refresh(data); toast('تم الحفظ'); } catch (e) { fail(e); } };
+  $('#ok').onclick = async () => { try { const data = await window.api.saveDoctor({ id: d?.id, name: $('#dName').value, clinic: $('#dClinic').value, phone: $('#dPhone').value, email: $('#dEmail').value }); close(); await refresh(data); toast('تم الحفظ'); } catch (e) { fail(e); } };
 }
 
 // ------------------------------------------------------------ settings
@@ -310,13 +321,24 @@ async function renderSettings() {
   <div class="ch"><div><div class="t1">الإعدادات</div><div class="t2">كل البيانات بتتحفظ على الجهاز ده</div></div></div>
   <div class="cb"><div class="field full"><label>اسم المركز</label><input class="inp" id="sName" value="${esc(S.db.settings.centerName)}"></div>
   <div class="field full"><label>شكل البرنامج</label><div class="seg" id="thm"><div class="o" data-t="dark">${svg('moon', 14)}غامق</div><div class="o" data-t="light">${svg('sun', 14)}فاتح</div></div></div>
+  <div class="field full"><label>لوجو المركز وتوقيع الدكتور (بيظهروا في التقرير)</label><div class="brand">
+    <div class="bcell"><div class="bprev" id="lgPrev"></div><div class="brow"><button class="btn ghost sm" id="lgPick">${svg('upload', 13)}اللوجو</button><button class="btn ghost sm danger" id="lgDel">${svg('x', 13)}</button></div></div>
+    <div class="bcell"><div class="bprev" id="sgPrev"></div><div class="brow"><button class="btn ghost sm" id="sgPick">${svg('upload', 13)}التوقيع</button><button class="btn ghost sm danger" id="sgDel">${svg('x', 13)}</button></div></div></div></div>
+  <div class="field full"><label>اسم الدكتور تحت التوقيع</label><input class="inp" id="sSigner" value="${esc(S.db.settings.signerName)}"></div>
   <div class="field full"><label>مكان حفظ البيانات والصور</label><div class="pathbox">${esc(dir)}</div></div></div>
   <div class="cf wrapbtn"><button class="btn primary" id="sSave">حفظ</button><button class="btn ghost" id="sOpen">فتح مجلد البيانات</button><button class="btn ghost" id="sBackup">نسخة احتياطية للبيانات</button><button class="btn ghost" id="sDemo">تحميل بيانات تجريبية</button></div></div></div>`;
   let th = S.db.settings.theme || 'dark';
   const syncTh = () => $$('#thm .o').forEach((o) => o.classList.toggle('on', o.dataset.t === th));
   $$('#thm .o').forEach((o) => (o.onclick = () => { th = o.dataset.t; document.body.classList.toggle('light', th === 'light'); syncTh(); }));
   syncTh();
-  $('#sSave').onclick = async () => { try { await refresh(await window.api.saveSettings({ centerName: $('#sName').value, theme: th })); toast('تم الحفظ'); } catch (e) { fail(e); } };
+  let logo, sig; // undefined = unchanged, null = remove
+  const showB = () => { const l = logo === undefined ? S.db.settings.logo : logo, g = sig === undefined ? S.db.settings.signature : sig; $('#lgPrev').innerHTML = l ? `<img src="${l}">` : '<span>مفيش لوجو</span>'; $('#sgPrev').innerHTML = g ? `<img src="${g}">` : '<span>مفيش توقيع</span>'; };
+  showB();
+  $('#lgPick').onclick = async () => { try { const r = await window.api.brandPick(); if (r) { logo = r; showB(); } } catch (e) { fail(e); } };
+  $('#sgPick').onclick = async () => { try { const r = await window.api.brandPick(); if (r) { sig = r; showB(); } } catch (e) { fail(e); } };
+  $('#lgDel').onclick = () => { logo = null; showB(); };
+  $('#sgDel').onclick = () => { sig = null; showB(); };
+  $('#sSave').onclick = async () => { try { const s = { centerName: $('#sName').value, theme: th, signerName: $('#sSigner').value }; if (logo !== undefined) s.logo = logo; if (sig !== undefined) s.signature = sig; await refresh(await window.api.saveSettings(s)); logo = sig = undefined; toast('تم الحفظ'); } catch (e) { fail(e); } };
   $('#sOpen').onclick = () => window.api.openDataFolder().catch(fail);
   $('#sBackup').onclick = async () => { try { const f = await window.api.exportBackup(); if (f) toast('تم حفظ النسخة: ' + f); } catch (e) { fail(e); } };
   $('#sDemo').onclick = () => confirmBox('تحميل بيانات تجريبية؟', 'هتتضاف 4 حالات تجريبية جنب بياناتك الحالية.', 'تحميل', async () => { try { await refresh(await window.api.loadDemo()); toast('تمت إضافة البيانات التجريبية'); } catch (e) { fail(e); } });
@@ -324,3 +346,12 @@ async function renderSettings() {
 
 window.addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modalRoot').innerHTML = ''; });
 refresh().catch(fail);
+
+// busy overlay for long actions (PDF export, send, import)
+async function withBusy(msg, fn) {
+  const el = document.createElement('div');
+  el.className = 'busyov'; el.innerHTML = `<div class="busybox"><span class="spin"></span>${msg}</div>`;
+  document.body.appendChild(el);
+  try { return await fn(); } finally { el.remove(); }
+}
+window.withBusy = withBusy;

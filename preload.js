@@ -24,6 +24,8 @@ contextBridge.exposeInMainWorld('api', {
   importCancel: () => call('import:cancel'),
   importAliases: () => call('import:aliases'),
   importSaveAliases: (a) => call('import:saveAliases', a),
+  brandPick: () => call('brand:pick'),
+  sendReport: (pid, rep, via) => call('report:send', pid, rep, via),
   showFile: (p) => call('file:show', p),
   loadDemo: () => call('demo:load'),
   pickFiles: (kind) => call('files:pick', kind),
