@@ -47,4 +47,12 @@ const saved = s3.saveReport(pid, rp); assert.strictEqual(new Store(path.join(tmp
 const light = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'light', fontsCss: '', images: {} });
 const dark = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'dark', fontsCss: '', images: {} });
 assert.ok(light.includes('#FFFFFF') && dark.includes('#070D18') && !light.includes('<script>') && !/\p{Extended_Pictographic}/u.test(light));
+// import
+const imp = require('../lib/import');
+const tg = imp.targets(defaultReport(), { SNA: ['S N A x'] });
+const ex = imp.toProposal(imp.parseRows([['SNA', 'SNB'], [80.6, 76.2], ['Wits', 1.5]], tg));
+assert.deepStrictEqual(ex.map((x) => x.name + '=' + x.value), ['SNA=80.6', 'SNB=76.2', 'Wits Appraisal=1.5']);
+const tx = imp.toProposal(imp.parseText('SNA 79-85 80.6\nANB 3 +/- 1 4.4\nrandom 5', tg));
+assert.strictEqual(tx[0].value, '80.6'); assert.strictEqual(tx[0].min, '79'); assert.strictEqual(tx[1].max, '4');
+assert.strictEqual(imp.parseText('nothing here 12', tg).length, 0);
 console.log('smoke ok');

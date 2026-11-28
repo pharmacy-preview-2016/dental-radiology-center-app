@@ -1,6 +1,7 @@
 'use strict';
 // Report editor: editable tables / normal ranges, light + dark preview, PDF export, white print.
 Object.assign(ICON, {
+  upload: '<path d="M12 16V4M7 9l5-5 5 5M4 20h16"/>', doc: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7"/>',
   report: '<path d="M6 3h9l4 4v14H6z"/><path d="M14 3v5h5M9 13h7M9 17h7M9 9h2"/>',
   up: '<path d="M6 15l6-6 6 6"/>', down: '<path d="M6 9l6 6 6-6"/>',
   sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
@@ -41,6 +42,7 @@ async function openReport(p) {
         <div class="menuwrap"><button class="btn primary" id="rPdf">${svg('pdf', 14)}تصدير PDF</button>
           <div class="menu" id="pdfMenu"><button data-m="light">نسخة فاتحة</button><button data-m="dark">نسخة غامقة</button><button data-m="both">النسختين مع بعض</button></div></div>
         <button class="btn ghost" id="rPrint" title="الطباعة دايمًا على خلفية بيضاء">${svg('printer', 14)}طباعة (أبيض)</button>
+        <button class="btn ghost" id="rImport">${svg('upload', 14)}استيراد قياسات</button>
         <button class="btn ghost" id="rClose">${svg('x', 14)}إغلاق</button>
       </div></div>
     <div class="rbody"><div class="redit" id="redit"></div><div class="rprev"><iframe id="rframe" title="معاينة التقرير"></iframe></div></div></div>`;
@@ -163,6 +165,83 @@ async function openReport(p) {
   }));
   $('#rPrint').onclick = async () => { try { await flush(); const r = await window.api.printReport(p.id, rep); if (r && r.ok === false && r.why && r.why !== 'cancelled') toast('فشلت الطباعة: ' + r.why, true); } catch (er) { fail(er); } };
 
+  $('#rImport').onclick = () => openImport(() => rep, () => { editor(); changed(); });
   syncTheme(); editor(); preview();
 }
+
+// ---------------------------------------------------------------- measurement import
+// Three separate tabs, one per source type. The type is never guessed. Nothing enters the report before staff confirm.
+function openImport(getRep, onApply) {
+  const rep = getRep();
+  const host = document.createElement('div');
+  host.className = 'imodal';
+  document.querySelector('.rview').appendChild(host);
+  const TABS = {
+    excel: { label: 'Excel', icon: 'doc', btn: 'اختيار ملف Excel', hint: 'اسم القياس وجنبه أو تحته القيمة (مثلا صف أسماء وتحته صف قيم). الإكسل مفيهوش مدى طبيعي، المدى بيفضل من التقرير.' },
+    pdf: { label: 'PDF فيه نص', icon: 'pdf', btn: 'اختيار ملف PDF', hint: 'بندور على اسم القياس (مثلا SNA) ونقرا الرقم اللي بعده. لو الـ PDF فيه مدى طبيعي أو سماحية (مثلا 79-85 أو 82 ± 3) بنعرضها كاقتراح وإنت اللي تقرر.' },
+    image: { label: 'صورة (OCR)', icon: 'img', btn: 'اختيار صورة', hint: 'اختياري وأبطأ وأقل دقة من التاني. بيشتغل في الخلفية، ممكن توقفه في أي وقت وتكتب القيم يدوي.' },
+  };
+  let tab = 'excel', props = null, busy = false, file = '';
+  const draw = () => {
+    const T = TABS[tab];
+    host.innerHTML = `<div class="ibox"><div class="ihead"><b>${svg('upload', 16)} استيراد قياسات للتقرير</b><button class="ib" id="iClose">${svg('x', 14)}</button></div>
+    <div class="itabs">${Object.keys(TABS).map((k) => `<div class="itab ${k === tab ? 'on' : ''}" data-k="${k}">${svg(TABS[k].icon, 14)}${TABS[k].label}</div>`).join('')}</div>
+    <div class="ihint">${T.hint}</div>
+    <div class="irow"><button class="btn primary" id="iPick" ${busy ? 'disabled' : ''}>${svg('upload', 14)}${T.btn}</button>${busy && tab === 'image' ? `<button class="btn ghost danger" id="iStop">${svg('x', 13)}إيقاف</button>` : ''}<span class="istat">${busy ? '<span class="spin"></span> جاري القراءة... التطبيق شغال عادي' : (file ? esc(file) : '')}</span></div>
+    <div class="ires" id="iRes">${props === null ? '' : resultHtml()}</div>
+    <details class="ial"><summary>الأسماء البديلة (Aliases)</summary><div id="iAl" class="ialb"></div></details></div>`;
+    $('#iClose').onclick = () => host.remove();
+    $$('.itab', host).forEach((t) => (t.onclick = () => { if (busy) return; tab = t.dataset.k; props = null; file = ''; draw(); }));
+    $('#iPick').onclick = run;
+    if ($('#iStop')) $('#iStop').onclick = () => window.api.importCancel().catch(() => {});
+    wireResults();
+    aliasUi();
+  };
+  const resultHtml = () => {
+    if (!props.length) return '<div class="hint" style="padding:10px">ملقيناش أي قياس معروف في الملف. جرّب تضيف اسم بديل من "الأسماء البديلة" تحت، أو اكتب القيم يدوي.</div>';
+    return `<div class="hint" style="margin:4px 0">لقينا ${props.length} قياس. راجع القيم، عدّل أو شيل علامة اللي مش عايزه، وبعدين أكّد.</div>
+    <table class="itbl"><thead><tr><th></th><th>القياس في التقرير</th><th>الصفحة</th><th>لقيناه كـ</th><th>القيمة</th><th>مدى مقترح</th></tr></thead><tbody>${props.map((p, i) => `<tr data-i="${i}"><td><input type="checkbox" data-on ${p.on ? 'checked' : ''}></td><td class="ltr"><b>${esc(p.name)}</b></td><td class="ltr">${esc(p.pageTitle)}</td><td class="ltr" title="${esc(p.where)}">${esc(p.label)}</td><td><input class="inp ltr" data-v value="${esc(p.value)}"></td><td>${p.min !== '' || p.max !== '' ? `<label class="chk sm"><input type="checkbox" data-rg ${p.useRange ? 'checked' : ''}><span class="ltr">${esc(p.min)} – ${esc(p.max)}</span></label>` : '<span class="hint">-</span>'}</td></tr>`).join('')}</tbody></table>
+    <div class="irow" style="margin-top:8px"><button class="btn primary" id="iApply">${svg('save', 14)}تأكيد وإضافة للتقرير</button><span class="hint">المدى المقترح بيتطبق بس لو علّمت عليه.</span></div>`;
+  };
+  const wireResults = () => {
+    $$('#iRes tbody tr', host).forEach((tr) => {
+      const p = props[+tr.dataset.i];
+      $('[data-on]', tr).onchange = (e) => { p.on = e.target.checked; };
+      $('[data-v]', tr).oninput = (e) => { p.value = e.target.value; };
+      const rg = $('[data-rg]', tr); if (rg) rg.onchange = (e) => { p.useRange = e.target.checked; };
+    });
+    const ap = $('#iApply', host);
+    if (ap) ap.onclick = () => {
+      const r = getRep(); let n = 0;
+      props.filter((p) => p.on && String(p.value).trim() !== '').forEach((p) => {
+        const pg = r.pages.find((x) => x.id === p.pageId); const row = pg && pg.groups && pg.groups[p.gi] && pg.groups[p.gi].rows[p.ri];
+        if (!row || row.name !== p.name) return;
+        row.value = String(p.value).trim(); n++;
+        if (p.useRange) { row.min = p.min; row.max = p.max; row.range = ''; }
+      });
+      host.remove(); onApply(); toast(n ? `تمت إضافة ${n} قيمة للتقرير` : 'مفيش قيم اتضافت');
+    };
+  };
+  const run = async () => {
+    busy = true; props = null; draw();
+    try {
+      const r = await window.api.importRun(tab, getRep());
+      busy = false;
+      if (r) { file = r.file; props = r.proposals.map((p) => Object.assign({ useRange: false }, p)); }
+    } catch (e) { busy = false; props = null; toast(e.message || 'فشل الاستيراد', true); }
+    draw();
+  };
+  const aliasUi = async () => {
+    const box = $('#iAl', host); if (!box) return;
+    let saved = {}; try { saved = await window.api.importAliases(); } catch (e) {}
+    const names = [...new Set(getRep().pages.flatMap((pg) => (pg.groups || []).flatMap((g) => g.rows.map((r) => r.name)).filter(Boolean)))];
+    box.innerHTML = '<div class="hint">اكتب أسماء بديلة للقياس مفصولة بفاصلة (مثلا: SN-MP, S-N-MP). الاسم نفسه بيتعرف تلقائي.</div>' + names.map((n) => `<div class="alrow"><span class="ltr">${esc(n)}</span><input class="inp ltr" data-al="${esc(n)}" value="${esc((saved[n] || []).join(', '))}" placeholder="aliases"></div>`).join('') + `<button class="btn ghost sm" id="alSave">${svg('save', 13)}حفظ الأسماء</button>`;
+    $('#alSave', host).onclick = async () => {
+      const o = {}; $$('[data-al]', box).forEach((i) => { if (i.value.trim()) o[i.dataset.al] = i.value.split(/[,;\n\u060c]/).map((x) => x.trim()).filter(Boolean); });
+      try { await window.api.importSaveAliases(o); toast('تم حفظ الأسماء البديلة'); } catch (e) { fail(e); }
+    };
+  };
+  draw();
+}
+window.openImport = openImport;
 window.openReport = openReport;

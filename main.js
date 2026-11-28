@@ -3,6 +3,8 @@ const path = require('path');
 const fs = require('fs');
 const { Store } = require('./lib/store');
 const { defaultReport, sanitizeReport, buildHtml } = require('./lib/report');
+const imp = require('./lib/import');
+const { spawn } = require('child_process');
 const os = require('os');
 
 let store;
@@ -140,6 +142,44 @@ app.whenReady().then(() => {
     if (r.canceled) return null;
     store.exportBackup(r.filePath);
     return r.filePath;
+  }));
+
+
+  // ---- measurement import (one entry per source type; the type is chosen by the user's tab, never guessed)
+  let ocrChild = null;
+  const runOcr = (file) => new Promise((resolve, reject) => {
+    let out = '', done = false;
+    const child = spawn(process.execPath, [path.join(__dirname, 'lib', 'ocr-worker.js'), file], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), windowsHide: true });
+    ocrChild = child;
+    const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); ocrChild = null; fn(v); };
+    const timer = setTimeout(() => { try { child.kill(); } catch (e) {} finish(reject, new Error('القراءة من الصورة أخدت وقت طويل وتم إيقافها. اكتب القيم يدوي أو جرّب صورة أوضح.')); }, 120000);
+    child.stdout.on('data', (d) => { out += d; });
+    child.on('error', (e) => finish(reject, e));
+    child.on('close', () => { try { const j = JSON.parse(out); j.error ? finish(reject, new Error(j.error)) : finish(resolve, j.text); } catch (e) { finish(reject, new Error('تم إلغاء القراءة')); } });
+  });
+  ipcMain.handle('import:cancel', wrap(() => { if (ocrChild) { try { ocrChild.kill(); } catch (e) {} } return true; }));
+  ipcMain.handle('import:aliases', wrap(() => store.data.settings.aliases || {}));
+  ipcMain.handle('import:saveAliases', wrap((a) => store.saveAliases(a)));
+  ipcMain.handle('import:run', wrap(async (kind, report) => {
+    const rep = sanitizeReport(report);
+    const tg = imp.targets(rep, store.data.settings.aliases);
+    const FILTERS = { excel: [{ name: 'Excel', extensions: ['xlsx', 'xls', 'csv'] }], pdf: [{ name: 'PDF', extensions: ['pdf'] }], image: [{ name: 'Images', extensions: ['png', 'jpg', 'jpeg', 'bmp', 'tif', 'tiff'] }] };
+    if (!FILTERS[kind]) throw new Error('نوع غير معروف');
+    let file = process.env.DRC_IMPORT_FILE;
+    if (!file) {
+      const r = await dialog.showOpenDialog(win, { properties: ['openFile'], filters: FILTERS[kind] });
+      if (r.canceled || !r.filePaths[0]) return null;
+      file = r.filePaths[0];
+    }
+    let found, chars = 0;
+    if (kind === 'excel') found = imp.parseRows(imp.readExcel(file), tg);
+    else {
+      const text = kind === 'pdf' ? await imp.readPdfText(file) : await runOcr(file);
+      chars = text.length;
+      if (kind === 'pdf' && text.replace(/\s+/g, '').length < 20) throw new Error('الـ PDF ده مفيهوش نص (غالبًا صورة ممسوحة). استخدم تبويب "صورة" أو اكتب يدوي.');
+      found = imp.parseText(text, tg);
+    }
+    return { file: path.basename(file), proposals: imp.toProposal(found), chars };
   }));
 
   createWindow();
