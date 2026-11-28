@@ -28,13 +28,17 @@ function reportHtml(pid, report, theme) {
   const p = store.getPatient(pid);
   if (!p) throw new Error('المريض غير موجود');
   const rep = sanitizeReport(report || p.report || defaultReport());
-  const images = [];
+  const used = new Set();
+  rep.pages.forEach((pg) => { if (pg.on) (pg.slots || []).forEach((s) => s.fileId && used.add(s.fileId)); });
+  const toUrl = (f) => `data:${f.kind === 'PNG' ? 'image/png' : 'image/jpeg'};base64,` + fs.readFileSync(store.fullPath(f.stored)).toString('base64');
+  const images = {};
   for (const f of [...p.files, ...(p.photo ? [p.photo] : [])]) {
-    if (!rep.imageIds.includes(f.id) || f.kind === 'DICOM') continue;
-    const mime = f.kind === 'PNG' ? 'image/png' : 'image/jpeg';
-    images.push({ id: f.id, name: f.name, dataUrl: `data:${mime};base64,` + fs.readFileSync(store.fullPath(f.stored)).toString('base64') });
+    if (!used.has(f.id) || f.kind === 'DICOM') continue;
+    try { images[f.id] = toUrl(f); } catch (e) {}
   }
-  return buildHtml({ patient: p, report: rep, center: store.data.settings.centerName, theme, fontsCss: getFontsCss(), images });
+  let photo = '';
+  if (p.photo && p.photo.kind !== 'DICOM') { try { photo = images[p.photo.id] || toUrl(p.photo); } catch (e) {} }
+  return buildHtml({ patient: p, report: rep, center: store.data.settings.centerName, theme, fontsCss: getFontsCss(), images, photo, logo: '' });
 }
 
 async function withHiddenWindow(html, fn) {

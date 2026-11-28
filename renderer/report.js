@@ -10,7 +10,8 @@ Object.assign(ICON, {
   save: '<path d="M5 3h12l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
 });
 
-const SEC_LABEL = { info: 'بيانات المريض', images: 'الصور', tables: 'جداول القياسات', notes: 'ملاحظات' };
+const TONE_NAMES = { teal: 'تركوازي', sky: 'أزرق', violet: 'بنفسجي', rose: 'وردي', amber: 'عنبري', slate: 'رمادي' };
+const TYPE_LABEL = { xray: 'صور الأشعة', analysis: 'جدول قياسات', summary: 'ملخص الحالة', photos: 'صور فوتوغرافية' };
 const numOf = (v) => { const n = parseFloat(String(v).replace(',', '.')); return String(v).trim() !== '' && Number.isFinite(n) ? n : null; };
 function cmpState(r) {
   const v = numOf(r.value), lo = numOf(r.min), hi = numOf(r.max);
@@ -21,12 +22,16 @@ const CMP_TXT = { low: 'أقل', ok: 'طبيعي', high: 'أعلى', '': '' };
 
 async function openReport(p) {
   let rep;
-  try { rep = JSON.parse(JSON.stringify(p.report || (await window.api.defaultReport()))); } catch (e) { return fail(e); }
+  try {
+    rep = p.report && p.report.v === 3 ? JSON.parse(JSON.stringify(p.report)) : await window.api.defaultReport();
+  } catch (e) { return fail(e); }
   let theme = 'light';
   let timer = null, saveTimer = null;
+  const open = new Set([rep.pages[0] && rep.pages[0].id]);
   const root = $('#modalRoot');
   const imgFiles = [...p.files, ...(p.photo ? [p.photo] : [])].filter((f) => f.kind !== 'DICOM');
-  const uidT = () => 't' + Math.random().toString(36).slice(2, 8);
+  const uidT = () => 'x' + Math.random().toString(36).slice(2, 7);
+  const blankRow = () => ({ name: '', unit: '', value: '', min: '', max: '', range: '', comment: '' });
 
   root.innerHTML = `<div class="rview">
     <div class="rtop">
@@ -49,48 +54,96 @@ async function openReport(p) {
     } catch (e) { fail(e); }
   };
   const changed = () => {
-    clearTimeout(timer); timer = setTimeout(preview, 200);
-    clearTimeout(saveTimer); saveTimer = setTimeout(() => window.api.saveReport(p.id, rep).then((r) => { p.report = r; }).catch(fail), 500);
+    clearTimeout(timer); timer = setTimeout(preview, 250);
+    clearTimeout(saveTimer); saveTimer = setTimeout(() => window.api.saveReport(p.id, rep).then((r) => { p.report = r; }).catch(fail), 600);
+  };
+  const imgOpts = (sel) => '<option value="">بدون صورة</option>' + imgFiles.map((f) => `<option value="${f.id}" ${f.id === sel ? 'selected' : ''}>${esc(f.name)}</option>`).join('');
+  const analysisPages = () => rep.pages.filter((x) => x.type === 'analysis');
+
+  const pageBody = (pg, pi) => {
+    let h = `<div class="g3"><div class="field"><label>العنوان الصغير</label><input class="inp ltr" data-p="${pi}" data-k="kicker" value="${esc(pg.kicker)}"></div>
+      <div class="field"><label>العنوان</label><input class="inp ltr" data-p="${pi}" data-k="title" value="${esc(pg.title)}"></div>
+      <div class="field"><label>العنوان الفرعي</label><input class="inp ltr" data-p="${pi}" data-k="subtitle" value="${esc(pg.subtitle)}"></div></div>`;
+    if (pg.slots) {
+      h += `<div class="eh2">الصور (${pg.slots.length})</div>` + pg.slots.map((s, si) => `<div class="slrow"><input class="inp ltr" data-p="${pi}" data-sl="${si}" data-k="label" value="${esc(s.label)}"><select class="inp" data-p="${pi}" data-sl="${si}" data-k="fileId">${imgOpts(s.fileId)}</select><button class="ib" data-sdel="${pi}:${si}" title="حذف">${svg('x', 13)}</button></div>`).join('') +
+        `<button class="btn ghost sm" data-sadd="${pi}">${svg('plus', 13)}إضافة خانة صورة</button>` + (imgFiles.length ? '' : '<div class="hint">مفيش صور JPG أو PNG للمريض. ارفعها من "رفع صور" وهتظهر هنا.</div>');
+    }
+    if (pg.type === 'analysis') {
+      h += `<div class="eh2">جداول القياسات <span class="hint">القيمة تتقارن تلقائي بالمدى (من / إلى). التعليق اختياري.</span></div>` + pg.groups.map((g, gi) => `<div class="tcard">
+        <div class="thead"><input class="inp" data-p="${pi}" data-g="${gi}" data-k="title" value="${esc(g.title)}"><select class="inp tone" data-p="${pi}" data-g="${gi}" data-k="tone">${Object.keys(TONE_NAMES).map((t) => `<option value="${t}" ${g.tone === t ? 'selected' : ''}>${TONE_NAMES[t]}</option>`).join('')}</select><button class="ib" data-gdel="${pi}:${gi}" title="حذف المجموعة">${svg('trash', 14)}</button></div>
+        <div class="rhead"><span>القياس</span><span>القيمة</span><span>من</span><span>إلى</span><span>الوحدة</span><span>المقارنة</span><span></span></div>
+        ${g.rows.map((r, ri) => `<div class="rrow2" data-pi="${pi}" data-gi="${gi}" data-ri="${ri}"><div class="rrow"><input class="inp ltr" data-f="name" value="${esc(r.name)}"><input class="inp ltr val" data-f="value" value="${esc(r.value)}" placeholder="—"><input class="inp ltr" data-f="min" value="${esc(r.min)}"><input class="inp ltr" data-f="max" value="${esc(r.max)}"><input class="inp ltr" data-f="unit" value="${esc(r.unit)}"><span class="cmp ${cmpState(r)}">${CMP_TXT[cmpState(r)]}</span><button class="ib" data-rdel="${pi}:${gi}:${ri}">${svg('x', 13)}</button></div>
+          <div class="rsub"><input class="inp ltr" data-f="range" value="${esc(r.range)}" placeholder="نص المدى كما يظهر (اختياري)"><input class="inp" data-f="comment" value="${esc(r.comment)}" placeholder="تعليق (اختياري)"></div></div>`).join('')}
+        <button class="btn ghost sm" data-radd="${pi}:${gi}">${svg('plus', 13)}إضافة قياس</button></div>`).join('') +
+        `<button class="btn ghost sm" data-gadd="${pi}">${svg('plus', 13)}إضافة مجموعة</button>`;
+    }
+    if (pg.type === 'summary') {
+      const src = analysisPages().find((x) => x.id === pg.source);
+      h += `<div class="field"><label>مبني على</label><select class="inp" data-p="${pi}" data-k="source"><option value="">اختار صفحة</option>${analysisPages().map((x) => `<option value="${x.id}" ${x.id === pg.source ? 'selected' : ''}>${esc(x.title)}</option>`).join('')}</select></div>
+        <div class="field"><label>مقدمة (اختياري)</label><textarea class="inp" rows="2" data-p="${pi}" data-k="intro">${esc(pg.intro)}</textarea></div>` +
+        (src ? `<div class="eh2">ملاحظات الدكتور لكل مجموعة</div>` + src.groups.map((g) => `<div class="field"><label>${esc(g.title)}</label><textarea class="inp" rows="2" data-p="${pi}" data-note="${g.id}">${esc((pg.notes || {})[g.id] || '')}</textarea></div>`).join('') : '') +
+        '<div class="hint">النتائج هنا بتتحسب من الجداول: أي قياس خارج المدى بيظهر لوحده. ده مقارنة بالأرقام مش تشخيص.</div>';
+    }
+    return h;
   };
 
   const editor = () => {
     const ed = $('#redit');
-    ed.innerHTML = `
-    <div class="eb"><label>عنوان التقرير</label><input class="inp" id="eTitle" value="${esc(rep.title)}"></div>
-    <div class="eb"><div class="eh">الأقسام وترتيبها</div>${rep.sections.map((s, i) => `<div class="srow"><label class="chk"><input type="checkbox" data-s="${i}" ${s.on ? 'checked' : ''}><span>${SEC_LABEL[s.id]}</span></label><span class="mv"><button class="ib" data-up="${i}" ${i === 0 ? 'disabled' : ''}>${svg('up', 14)}</button><button class="ib" data-dn="${i}" ${i === rep.sections.length - 1 ? 'disabled' : ''}>${svg('down', 14)}</button></span></div>`).join('')}</div>
-    <div class="eb"><div class="eh">الصور في التقرير <span class="hint">(JPG / PNG فقط)</span></div>${imgFiles.map((f) => `<label class="chk"><input type="checkbox" data-img="${f.id}" ${rep.imageIds.includes(f.id) ? 'checked' : ''}><span class="ltr">${esc(f.name)}</span></label>`).join('') || '<div class="hint">مفيش صور JPG أو PNG للمريض ده. ارفعها من "رفع صور".</div>'}</div>
-    <div class="eb"><div class="eh">جداول القياسات <label class="chk sm"><input type="checkbox" id="eStatus" ${rep.showStatus ? 'checked' : ''}><span>عمود المقارنة</span></label></div>
-      ${rep.tables.map((t, ti) => `<div class="tcard" data-ti="${ti}">
-        <div class="thead"><input class="inp" data-tt="${ti}" value="${esc(t.title)}" placeholder="اسم الجدول"><button class="ib" data-tdel="${ti}" title="حذف الجدول">${svg('trash', 14)}</button></div>
-        <div class="rhead"><span>القياس</span><span>القيمة</span><span>من</span><span>إلى</span><span>الوحدة</span><span>المقارنة</span><span></span></div>
-        ${t.rows.map((r, ri) => `<div class="rrow" data-ri="${ri}"><input class="inp ltr" data-f="name" value="${esc(r.name)}"><input class="inp ltr val" data-f="value" value="${esc(r.value)}" placeholder="—"><input class="inp ltr" data-f="min" value="${esc(r.min)}"><input class="inp ltr" data-f="max" value="${esc(r.max)}"><input class="inp ltr" data-f="unit" value="${esc(r.unit)}"><span class="cmp ${cmpState(r)}">${CMP_TXT[cmpState(r)]}</span><button class="ib" data-rdel="${ti}:${ri}">${svg('x', 13)}</button></div>`).join('')}
-        <button class="btn ghost sm" data-radd="${ti}">${svg('plus', 13)}إضافة قياس</button></div>`).join('')}
-      <div class="tfoot"><button class="btn ghost sm" id="tAdd">${svg('plus', 13)}إضافة جدول</button><button class="btn ghost sm danger" id="tReset">رجوع للقالب الافتراضي</button></div>
-      <div class="hint" style="margin-top:6px">القيم والمدى الطبيعي في القالب الافتراضي بداية فقط، راجعها مع الدكتور وعدّلها زي ما تحب. المقارنة محسوبة تلقائي مقابل المدى.</div></div>
-    <div class="eb"><label>ملاحظات</label><textarea class="inp" id="eNotes" rows="4">${esc(rep.notes)}</textarea></div>`;
-    $('#eTitle').oninput = (e) => { rep.title = e.target.value; changed(); };
-    $('#eNotes').oninput = (e) => { rep.notes = e.target.value; changed(); };
-    $('#eStatus').onchange = (e) => { rep.showStatus = e.target.checked; changed(); };
-    $$('[data-s]', ed).forEach((c) => (c.onchange = () => { rep.sections[+c.dataset.s].on = c.checked; changed(); }));
-    const swap = (i, j) => { [rep.sections[i], rep.sections[j]] = [rep.sections[j], rep.sections[i]]; editor(); changed(); };
+    const scroll = ed.scrollTop;
+    ed.innerHTML = `<div class="eb"><div class="eh">صفحات التقرير <span class="hint">رتّب، فعّل أو عطّل، واضغط للتعديل</span></div>
+      ${rep.pages.map((pg, pi) => `<div class="pcard ${open.has(pg.id) ? 'open' : ''} ${pg.on ? '' : 'off'}">
+        <div class="phead" data-tg="${pg.id}"><label class="chk" onclick="event.stopPropagation()"><input type="checkbox" data-on="${pi}" ${pg.on ? 'checked' : ''}><span></span></label><div class="pt1"><b class="ltr">${esc(pg.title)}</b><small>${TYPE_LABEL[pg.type]}</small></div>
+          <span class="mv" onclick="event.stopPropagation()"><button class="ib" data-up="${pi}" ${pi === 0 ? 'disabled' : ''}>${svg('up', 14)}</button><button class="ib" data-dn="${pi}" ${pi === rep.pages.length - 1 ? 'disabled' : ''}>${svg('down', 14)}</button><button class="ib" data-pdel="${pi}" title="حذف الصفحة">${svg('trash', 13)}</button></span></div>
+        ${open.has(pg.id) ? `<div class="pbody">${pageBody(pg, pi)}</div>` : ''}</div>`).join('')}
+      <div class="tfoot"><button class="btn ghost sm" data-padd="analysis">${svg('plus', 13)}صفحة قياسات</button><button class="btn ghost sm" data-padd="photos">${svg('plus', 13)}صفحة صور</button><button class="btn ghost sm" data-padd="summary">${svg('plus', 13)}ملخص حالة</button><button class="btn ghost sm danger" id="tReset">رجوع للقالب الأصلي</button></div></div>
+    <div class="eb"><label>تنبيه أسفل ملخص الحالة</label><textarea class="inp ltr" id="eDisc" rows="3">${esc(rep.disclaimer)}</textarea></div>`;
+    ed.scrollTop = scroll;
+
+    $('#eDisc').oninput = (e) => { rep.disclaimer = e.target.value; changed(); };
+    $$('[data-tg]', ed).forEach((h) => (h.onclick = () => { const id = h.dataset.tg; open.has(id) ? open.delete(id) : open.add(id); editor(); }));
+    $$('[data-on]', ed).forEach((c) => (c.onchange = () => { rep.pages[+c.dataset.on].on = c.checked; editor(); changed(); }));
+    const swap = (i, j) => { [rep.pages[i], rep.pages[j]] = [rep.pages[j], rep.pages[i]]; editor(); changed(); };
     $$('[data-up]', ed).forEach((b) => (b.onclick = () => swap(+b.dataset.up, +b.dataset.up - 1)));
     $$('[data-dn]', ed).forEach((b) => (b.onclick = () => swap(+b.dataset.dn, +b.dataset.dn + 1)));
-    $$('[data-img]', ed).forEach((c) => (c.onchange = () => { rep.imageIds = c.checked ? [...new Set([...rep.imageIds, c.dataset.img])] : rep.imageIds.filter((x) => x !== c.dataset.img); changed(); }));
-    $$('[data-tt]', ed).forEach((i) => (i.oninput = () => { rep.tables[+i.dataset.tt].title = i.value; changed(); }));
-    $$('.rrow', ed).forEach((row) => {
-      const ti = +row.closest('.tcard').dataset.ti, ri = +row.dataset.ri;
-      $$('input', row).forEach((inp) => (inp.oninput = () => {
-        rep.tables[ti].rows[ri][inp.dataset.f] = inp.value;
-        const c = $('.cmp', row), st = cmpState(rep.tables[ti].rows[ri]);
+    $$('[data-pdel]', ed).forEach((b) => (b.onclick = () => confirmBox('حذف الصفحة؟', esc(rep.pages[+b.dataset.pdel].title), 'حذف', () => { rep.pages.splice(+b.dataset.pdel, 1); editor(); changed(); })));
+    $$('[data-padd]', ed).forEach((b) => (b.onclick = () => {
+      const t = b.dataset.padd, id = uidT();
+      const pg = { id, type: t, on: true, kicker: t === 'summary' ? 'CASE SUMMARY' : 'NEW PAGE', title: t === 'summary' ? 'Case Summary' : 'New Page', subtitle: '' };
+      if (t === 'analysis') Object.assign(pg, { slots: [], groups: [{ id: 'g1', title: 'Group', tone: 'teal', rows: [blankRow()] }] });
+      if (t === 'photos') Object.assign(pg, { slots: [1, 2, 3, 4, 5, 6, 7, 8].map((n) => ({ id: 's' + n, label: 'Photo ' + n, fileId: '' })) });
+      if (t === 'summary') Object.assign(pg, { source: (analysisPages()[0] || {}).id || '', intro: '', notes: {} });
+      rep.pages.push(pg); open.add(id); editor(); changed();
+    }));
+    $('#tReset').onclick = () => confirmBox('رجوع للقالب الأصلي؟', 'هتتمسح القيم والتعديلات اللي عملتها في التقرير ده.', 'رجوع', async () => { try { rep = await window.api.defaultReport(); open.clear(); open.add(rep.pages[0].id); editor(); changed(); } catch (e) { fail(e); } });
+
+    // page-level fields
+    $$('[data-p][data-k]', ed).forEach((el) => {
+      const pg = rep.pages[+el.dataset.p], k = el.dataset.k;
+      const ev = el.tagName === 'SELECT' ? 'onchange' : 'oninput';
+      el[ev] = () => {
+        if (el.dataset.sl !== undefined) pg.slots[+el.dataset.sl][k] = el.value;
+        else if (el.dataset.g !== undefined) pg.groups[+el.dataset.g][k] = el.value;
+        else pg[k] = el.value;
+        if (k === 'source') editor();
+        changed();
+      };
+    });
+    $$('[data-note]', ed).forEach((el) => (el.oninput = () => { const pg = rep.pages[+el.dataset.p]; pg.notes = pg.notes || {}; pg.notes[el.dataset.note] = el.value; changed(); }));
+    $$('.rrow2', ed).forEach((box) => {
+      const r = rep.pages[+box.dataset.pi].groups[+box.dataset.gi].rows[+box.dataset.ri];
+      $$('input', box).forEach((inp) => (inp.oninput = () => {
+        r[inp.dataset.f] = inp.value;
+        const c = $('.cmp', box), st = cmpState(r);
         c.className = 'cmp ' + st; c.textContent = CMP_TXT[st];
         changed();
       }));
     });
-    $$('[data-rdel]', ed).forEach((b) => (b.onclick = () => { const [a, c] = b.dataset.rdel.split(':').map(Number); rep.tables[a].rows.splice(c, 1); editor(); changed(); }));
-    $$('[data-radd]', ed).forEach((b) => (b.onclick = () => { rep.tables[+b.dataset.radd].rows.push({ name: '', unit: '', value: '', min: '', max: '' }); editor(); changed(); const rows = $$('.tcard', ed)[+b.dataset.radd].querySelectorAll('.rrow'); rows[rows.length - 1].querySelector('input').focus(); }));
-    $$('[data-tdel]', ed).forEach((b) => (b.onclick = () => confirmBox('حذف الجدول؟', esc(rep.tables[+b.dataset.tdel].title || 'جدول'), 'حذف', () => { rep.tables.splice(+b.dataset.tdel, 1); editor(); changed(); })));
-    $('#tAdd').onclick = () => { rep.tables.push({ id: uidT(), title: 'جدول جديد', rows: [{ name: '', unit: '', value: '', min: '', max: '' }] }); editor(); changed(); };
-    $('#tReset').onclick = () => confirmBox('رجوع للقالب الافتراضي؟', 'هتتمسح الجداول والقيم اللي كتبتها.', 'رجوع', async () => { try { const keep = { notes: rep.notes, imageIds: rep.imageIds }; rep = Object.assign(await window.api.defaultReport(), keep); editor(); changed(); } catch (e) { fail(e); } });
+    $$('[data-rdel]', ed).forEach((b) => (b.onclick = () => { const [a, g, r] = b.dataset.rdel.split(':').map(Number); rep.pages[a].groups[g].rows.splice(r, 1); editor(); changed(); }));
+    $$('[data-radd]', ed).forEach((b) => (b.onclick = () => { const [a, g] = b.dataset.radd.split(':').map(Number); rep.pages[a].groups[g].rows.push(blankRow()); editor(); changed(); }));
+    $$('[data-gdel]', ed).forEach((b) => (b.onclick = () => { const [a, g] = b.dataset.gdel.split(':').map(Number); confirmBox('حذف المجموعة؟', esc(rep.pages[a].groups[g].title), 'حذف', () => { rep.pages[a].groups.splice(g, 1); editor(); changed(); }); }));
+    $$('[data-gadd]', ed).forEach((b) => (b.onclick = () => { rep.pages[+b.dataset.gadd].groups.push({ id: uidT(), title: 'Group', tone: 'teal', rows: [blankRow()] }); editor(); changed(); }));
+    $$('[data-sdel]', ed).forEach((b) => (b.onclick = () => { const [a, s] = b.dataset.sdel.split(':').map(Number); rep.pages[a].slots.splice(s, 1); editor(); changed(); }));
+    $$('[data-sadd]', ed).forEach((b) => (b.onclick = () => { rep.pages[+b.dataset.sadd].slots.push({ id: uidT(), label: 'Image', fileId: '' }); editor(); changed(); }));
   };
 
   const syncTheme = () => $$('#thseg .o').forEach((o) => o.classList.toggle('on', o.dataset.t === theme));
