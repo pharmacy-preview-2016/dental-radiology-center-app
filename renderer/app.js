@@ -58,6 +58,7 @@ async function refresh(data) {
 
 // ------------------------------------------------------------ layout
 function render() {
+  document.body.classList.toggle('light', S.db.settings.theme === 'light');
   $('#centerName').textContent = S.db.settings.centerName;
   const tabs = [['patients', 'المرضى', 'user'], ['archive', 'الأرشيف', 'box'], ['doctors', 'الأطباء', 'doc'], ['settings', 'الإعدادات', 'gear']];
   $('#tabs').innerHTML = tabs.map(([k, l, i]) => `<div class="tab ${S.tab === k ? 'active' : ''}" data-tab="${k}">${svg(i)}${l}</div>`).join('');
@@ -102,7 +103,7 @@ function renderPatients(archive) {
   const dateOpts = [['all', 'الكل'], ['d7', 'آخر 7 أيام'], ['d30', 'آخر 30 يوم'], ['d365', 'آخر سنة']].map(([v, l]) => `<option value="${v}" ${S.fDate === v ? 'selected' : ''}>${l}</option>`).join('');
   const toolbar = archive
     ? `<button class="btn ghost" id="bRestore">${svg('restore', 14)}استرجاع من الأرشيف</button><button class="btn ghost" id="bDel">${svg('trash', 14)}حذف نهائي</button>`
-    : `<button class="btn primary" id="bAdd">${svg('plus', 14)}إضافة مريض</button><button class="btn ghost" id="bEdit">${svg('edit', 14)}تعديل</button><button class="btn ghost" id="bImport">${svg('upload', 14)}رفع صور</button><button class="btn ghost" id="bDel">${svg('trash', 14)}حذف</button><button class="btn ghost" id="bArch">${svg('box', 14)}أرشفة</button>`;
+    : `<button class="btn primary" id="bAdd">${svg('plus', 14)}إضافة مريض</button><button class="btn ghost" id="bEdit">${svg('edit', 14)}تعديل</button><button class="btn ghost" id="bImport">${svg('upload', 14)}رفع صور</button><button class="btn ghost" id="bReport">${svg('report', 14)}تقرير</button><button class="btn ghost" id="bDel">${svg('trash', 14)}حذف</button><button class="btn ghost" id="bArch">${svg('box', 14)}أرشفة</button>`;
   $('#content').innerHTML = `
   <div class="toolbar">${toolbar}<div class="search">${svg('search', 14)}<input id="q" placeholder="بحث بالاسم أو رقم التليفون…" value="${esc(S.q)}"></div></div>
   ${archive ? '' : statsHtml()}
@@ -143,6 +144,7 @@ function renderPatients(archive) {
   if ($('#bAdd')) $('#bAdd').onclick = () => openPatientForm(null);
   if ($('#bEdit')) $('#bEdit').onclick = () => { if (S.sel) openPatientForm(sel); else toast('اختار مريض الأول', true); };
   if ($('#bImport')) $('#bImport').onclick = () => { if (S.sel) openImport(sel); else toast('اختار مريض الأول', true); };
+  if ($('#bReport')) $('#bReport').onclick = () => { if (S.sel) openReport(sel); else toast('اختار مريض الأول', true); };
   if ($('#bArch')) $('#bArch').onclick = async () => { if (!need()) return; try { const n = ids().length; await refresh(await window.api.archivePatients(ids(), true)); S.multi.clear(); toast(`تمت الأرشفة (${n})`); } catch (e) { fail(e); } };
   if ($('#bRestore')) $('#bRestore').onclick = async () => { if (!need()) return; try { await refresh(await window.api.archivePatients(ids(), false)); S.multi.clear(); toast('تم الاسترجاع'); } catch (e) { fail(e); } };
   $('#bDel').onclick = () => {
@@ -307,9 +309,14 @@ async function renderSettings() {
   $('#content').innerHTML = `<div class="formwrap"><div class="card" style="width:640px">
   <div class="ch"><div><div class="t1">الإعدادات</div><div class="t2">كل البيانات بتتحفظ على الجهاز ده</div></div></div>
   <div class="cb"><div class="field full"><label>اسم المركز</label><input class="inp" id="sName" value="${esc(S.db.settings.centerName)}"></div>
+  <div class="field full"><label>شكل البرنامج</label><div class="seg" id="thm"><div class="o" data-t="dark">${svg('moon', 14)}غامق</div><div class="o" data-t="light">${svg('sun', 14)}فاتح</div></div></div>
   <div class="field full"><label>مكان حفظ البيانات والصور</label><div class="pathbox">${esc(dir)}</div></div></div>
   <div class="cf wrapbtn"><button class="btn primary" id="sSave">حفظ</button><button class="btn ghost" id="sOpen">فتح مجلد البيانات</button><button class="btn ghost" id="sBackup">نسخة احتياطية للبيانات</button><button class="btn ghost" id="sDemo">تحميل بيانات تجريبية</button></div></div></div>`;
-  $('#sSave').onclick = async () => { try { await refresh(await window.api.saveSettings({ centerName: $('#sName').value })); toast('تم الحفظ'); } catch (e) { fail(e); } };
+  let th = S.db.settings.theme || 'dark';
+  const syncTh = () => $$('#thm .o').forEach((o) => o.classList.toggle('on', o.dataset.t === th));
+  $$('#thm .o').forEach((o) => (o.onclick = () => { th = o.dataset.t; document.body.classList.toggle('light', th === 'light'); syncTh(); }));
+  syncTh();
+  $('#sSave').onclick = async () => { try { await refresh(await window.api.saveSettings({ centerName: $('#sName').value, theme: th })); toast('تم الحفظ'); } catch (e) { fail(e); } };
   $('#sOpen').onclick = () => window.api.openDataFolder().catch(fail);
   $('#sBackup').onclick = async () => { try { const f = await window.api.exportBackup(); if (f) toast('تم حفظ النسخة: ' + f); } catch (e) { fail(e); } };
   $('#sDemo').onclick = () => confirmBox('تحميل بيانات تجريبية؟', 'هتتضاف 4 حالات تجريبية جنب بياناتك الحالية.', 'تحميل', async () => { try { await refresh(await window.api.loadDemo()); toast('تمت إضافة البيانات التجريبية'); } catch (e) { fail(e); } });

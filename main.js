@@ -2,6 +2,8 @@ const { app, BrowserWindow, ipcMain, dialog, shell, Menu } = require('electron')
 const path = require('path');
 const fs = require('fs');
 const { Store } = require('./lib/store');
+const { defaultReport, sanitizeReport, buildHtml } = require('./lib/report');
+const os = require('os');
 
 let store;
 let win;
@@ -11,6 +13,71 @@ function wrap(fn) {
     try { return { ok: true, value: await fn(...args) }; }
     catch (err) { return { ok: false, error: err.message || String(err) }; }
   };
+}
+
+let fontsCss = null;
+function getFontsCss() {
+  if (fontsCss) return fontsCss;
+  const rd = path.join(__dirname, 'renderer', 'fonts');
+  const css = fs.readFileSync(path.join(rd, 'fonts.css'), 'utf8');
+  fontsCss = css.replace(/url\(([^)]+\.woff2)\)/g, (_m, f) => 'url(data:font/woff2;base64,' + fs.readFileSync(path.join(rd, f)).toString('base64') + ')');
+  return fontsCss;
+}
+
+function reportHtml(pid, report, theme) {
+  const p = store.getPatient(pid);
+  if (!p) throw new Error('المريض غير موجود');
+  const rep = sanitizeReport(report || p.report || defaultReport());
+  const images = [];
+  for (const f of [...p.files, ...(p.photo ? [p.photo] : [])]) {
+    if (!rep.imageIds.includes(f.id) || f.kind === 'DICOM') continue;
+    const mime = f.kind === 'PNG' ? 'image/png' : 'image/jpeg';
+    images.push({ id: f.id, name: f.name, dataUrl: `data:${mime};base64,` + fs.readFileSync(store.fullPath(f.stored)).toString('base64') });
+  }
+  return buildHtml({ patient: p, report: rep, center: store.data.settings.centerName, theme, fontsCss: getFontsCss(), images });
+}
+
+async function withHiddenWindow(html, fn) {
+  const tmp = path.join(os.tmpdir(), 'drc-report-' + Date.now() + '-' + Math.random().toString(36).slice(2) + '.html');
+  fs.writeFileSync(tmp, html);
+  const w = new BrowserWindow({ show: false, webPreferences: { sandbox: true, javascript: false } });
+  try {
+    await w.loadFile(tmp);
+    return await fn(w);
+  } finally {
+    w.destroy();
+    try { fs.unlinkSync(tmp); } catch (e) {}
+  }
+}
+
+const safeName = (s) => String(s).replace(/[\\/:*?"<>|]+/g, '_').trim().slice(0, 60) || 'report';
+
+async function exportPdf(pid, report, mode) {
+  const p = store.getPatient(pid);
+  if (!p) throw new Error('المريض غير موجود');
+  const themes = mode === 'both' ? ['light', 'dark'] : [mode === 'dark' ? 'dark' : 'light'];
+  const base = safeName(p.name) + '-report';
+  const r = await dialog.showSaveDialog(win, {
+    defaultPath: mode === 'both' ? base : `${base}-${themes[0]}.pdf`,
+    filters: [{ name: 'PDF', extensions: ['pdf'] }],
+  });
+  if (r.canceled || !r.filePath) return null;
+  const stem = r.filePath.replace(/\.pdf$/i, '');
+  const out = [];
+  for (const t of themes) {
+    const dest = mode === 'both' ? `${stem}-${t}.pdf` : (r.filePath.toLowerCase().endsWith('.pdf') ? r.filePath : r.filePath + '.pdf');
+    const buf = await withHiddenWindow(reportHtml(pid, report, t), (w) => w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }));
+    fs.writeFileSync(dest, buf);
+    out.push(dest);
+  }
+  return out;
+}
+
+// Printing is always the light (white) version, to save ink.
+function printReport(pid, report) {
+  return withHiddenWindow(reportHtml(pid, report, 'light'), (w) => new Promise((resolve) => {
+    w.webContents.print({ silent: false, printBackground: true }, (ok, why) => resolve({ ok, why }));
+  }));
 }
 
 function createWindow() {
@@ -37,6 +104,12 @@ app.whenReady().then(() => {
   ipcMain.handle('doctor:save', wrap((d) => store.saveDoctor(d)));
   ipcMain.handle('doctor:delete', wrap((id) => store.deleteDoctor(id)));
   ipcMain.handle('settings:save', wrap((s) => store.saveSettings(s)));
+  ipcMain.handle('report:default', wrap(() => defaultReport()));
+  ipcMain.handle('report:save', wrap((pid, rep) => store.saveReport(pid, rep)));
+  ipcMain.handle('report:html', wrap((pid, rep, theme) => reportHtml(pid, rep, theme)));
+  ipcMain.handle('report:pdf', wrap((pid, rep, mode) => exportPdf(pid, rep, mode)));
+  ipcMain.handle('report:print', wrap((pid, rep) => printReport(pid, rep)));
+  ipcMain.handle('file:show', wrap((p) => shell.showItemInFolder(p)));
   ipcMain.handle('demo:load', wrap(() => store.loadDemo()));
 
   ipcMain.handle('files:pick', wrap(async (kind) => {
@@ -66,6 +139,16 @@ app.whenReady().then(() => {
   }));
 
   createWindow();
+  if (process.env.DRC_PDF_TEST) { // developer hook: render PDFs without dialogs
+    (async () => {
+      const p = store.data.patients[0];
+      for (const t of ['light', 'dark']) {
+        const buf = await withHiddenWindow(reportHtml(p.id, p.report, t), (w) => w.webContents.printToPDF({ pageSize: 'A4', printBackground: true, preferCSSPageSize: true }));
+        fs.writeFileSync(path.join(process.env.DRC_PDF_TEST, `r-${t}.pdf`), buf);
+      }
+      app.quit();
+    })().catch((e) => { console.log('pdf test failed', e); app.exit(1); });
+  }
   if (process.env.DRC_SHOT) { // developer screenshot hook
     win.webContents.on('did-finish-load', async () => {
       const js = process.env.DRC_SCRIPT || '';

@@ -176,3 +176,39 @@ input[type=date]{color-scheme:dark}
 .frow .sz{direction:ltr}
 .side .scroll{padding-bottom:6px}
 .preview{height:170px}.kv{padding:5px 18px}
+/* ---- v0.2: report screen ---- */
+.rview{position:fixed;inset:0;background:var(--bg);z-index:60;display:flex;flex-direction:column}
+.rtop{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 20px;background:var(--bar);border-bottom:1px solid var(--border);flex-shrink:0}
+.rtitle{display:flex;align-items:center;gap:12px;color:var(--accent)}.rtitle .t1{font-size:15px;font-weight:800;color:var(--text)}.rtitle .t2{font-size:11px;color:var(--muted)}
+.rtools{display:flex;align-items:center;gap:10px}
+.thseg{padding:3px}.thseg .o{display:flex;align-items:center;gap:6px;padding:7px 14px;cursor:pointer}
+.menuwrap{position:relative}.menu{display:none;position:absolute;top:calc(100% + 6px);right:0;min-width:190px;background:var(--panel2);border:1px solid var(--border2);border-radius:10px;overflow:hidden;z-index:5;box-shadow:0 10px 30px rgba(0,0,0,.35)}
+.menu.open{display:block}.menu button{display:block;width:100%;text-align:right;background:none;border:none;color:var(--text);padding:10px 14px;font-size:12.5px;font-weight:700}.menu button:hover{background:var(--panel3)}
+.rbody{flex:1;display:flex;min-height:0}
+.redit{width:560px;flex-shrink:0;overflow:auto;padding:16px 18px;border-left:1px solid var(--border);display:flex;flex-direction:column;gap:14px;background:var(--panel)}
+.rprev{flex:1;overflow:auto;background:#1a2438;padding:24px;display:flex;justify-content:center;align-items:flex-start}
+body.light .rprev{background:#CBD5E1}
+.rprev iframe{width:794px;min-height:1123px;border:none;background:#fff;border-radius:4px;box-shadow:0 8px 40px rgba(0,0,0,.4);flex-shrink:0}
+.eb{display:flex;flex-direction:column;gap:8px}.eb>label,.eh{font-size:12px;font-weight:800;color:var(--muted);display:flex;align-items:center;justify-content:space-between}
+.chk{display:flex;align-items:center;gap:9px;font-size:12.5px;font-weight:700;cursor:pointer}.chk.sm{font-size:11px;color:var(--muted)}.chk input{accent-color:var(--accent);width:15px;height:15px}
+.srow{display:flex;align-items:center;justify-content:space-between;background:var(--panel2);border:1px solid var(--border);border-radius:9px;padding:7px 12px}
+.mv{display:flex;gap:4px}.ib{background:none;border:1px solid transparent;color:var(--muted);border-radius:7px;padding:5px;display:inline-flex}.ib:hover:not(:disabled){color:var(--text);background:var(--panel3)}.ib:disabled{opacity:.3;cursor:default}
+.tcard{background:var(--panel2);border:1px solid var(--border);border-radius:11px;padding:10px;display:flex;flex-direction:column;gap:6px}
+.thead{display:flex;gap:6px}.thead .inp{font-weight:800}
+.rhead,.rrow{display:grid;grid-template-columns:1.6fr 1fr .8fr .8fr .7fr .9fr 26px;gap:5px;align-items:center}
+.rhead span{font-size:10px;color:var(--faint);font-weight:700;padding:0 4px}
+.rrow .inp{padding:6px 8px;font-size:12px;border-radius:7px}.rrow .inp.val{font-weight:800}
+.ltr{direction:ltr;text-align:left}
+.cmp{font-size:10px;font-weight:800;text-align:center;border-radius:20px;padding:2px 4px}
+.cmp.low{background:rgba(251,191,36,.15);color:var(--amber)}.cmp.ok{background:rgba(52,211,153,.15);color:var(--green)}.cmp.high{background:rgba(248,113,113,.15);color:var(--red)}
+.tfoot{display:flex;gap:8px}
+textarea.inp{resize:vertical;font-family:inherit}
+/* ---- v0.2: light app theme ---- */
+:root{--bar:#0D1626;--thead:#0F1830;--row:#1B2942}
+.titlebar,.tabs,.statusbar{background:var(--bar)}thead th{background:var(--thead)}tbody td{border-bottom-color:var(--row)}.irow{border-bottom-color:var(--row)}
+body.light{--bg:#EEF2F7;--panel:#FFFFFF;--panel2:#F4F7FB;--panel3:#E6ECF4;--border:#DCE3EC;--border2:#C9D3E0;--text:#10223A;--muted:#5B6B82;--faint:#8A97AA;--accent:#0F766E;--accent-d:#0B5E58;--cyan:#0369A1;--amber:#B45309;--red:#B91C1C;--green:#15803D;--bar:#FFFFFF;--thead:#F1F5F9;--row:#E8EEF5}
+body.light .btn.primary{color:#fff}body.light .seg .o.on{color:#fff}body.light .xchip.on .bx svg{stroke:#fff}
+body.light .preview{background:radial-gradient(ellipse at 50% 42%,#E2E8F0 0%,#CBD5E1 80%)}body.light .dcm{background:#F1F5F9}
+body.light select option{background:#fff;color:#10223A}body.light .overlay{background:rgba(30,41,59,.45)}
+body.light .toast{background:#fff}body.light input[type=date]{color-scheme:light}
+body.light .logo svg{stroke:#fff}body.light .avatar{color:#fff}

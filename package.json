@@ -1,7 +1,7 @@
 {
   "name": "dental-radiology-center",
   "productName": "Dental Radiology Center",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "نظام إدارة مركز أشعة الأسنان (سطح المكتب)",
   "main": "main.js",
   "author": "Instinct",

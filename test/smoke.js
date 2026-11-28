@@ -28,4 +28,18 @@ s.setArchived([id], true); assert.ok(s.snapshot().patients[0].archived);
 assert.throws(() => s.deleteDoctor(s.snapshot().doctors[0].id));
 const s2 = new Store(path.join(tmp, 'db')); assert.strictEqual(s2.snapshot().patients.length, 1); // persisted
 s.deletePatients([id]); assert.strictEqual(s.snapshot().patients.length, 0);
+// report
+const { defaultReport, sanitizeReport, rowStatus, buildHtml } = require('../lib/report');
+const dr = defaultReport();
+assert.ok(dr.tables.length >= 3);
+const row = { value: '85', min: '80', max: '84' };
+assert.strictEqual(rowStatus(row), 'high'); assert.strictEqual(rowStatus({ value: '79', min: '80', max: '84' }), 'low');
+assert.strictEqual(rowStatus({ value: '82', min: '80', max: '84' }), 'ok'); assert.strictEqual(rowStatus({ value: '', min: '80', max: '84' }), '');
+const bad = sanitizeReport({ title: 'x', tables: [{ title: '<b>', rows: [{ name: 'a', value: 1 }] }], sections: [{ id: 'evil' }] });
+assert.strictEqual(bad.sections.length, 4);
+const s3 = new Store(path.join(tmp, 'db3')); const pid = s3.savePatient({ name: 'س', gender: 'ذكر', examTypes: ['بانوراما'], doctor: 'د' }).id;
+const saved = s3.saveReport(pid, Object.assign(defaultReport(), { notes: 'ملاحظة <script>' })); assert.strictEqual(new Store(path.join(tmp, 'db3')).getPatient(pid).report.notes, saved.notes);
+const light = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'light', fontsCss: '', images: [] });
+const dark = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'dark', fontsCss: '', images: [] });
+assert.ok(light.includes('#FFFFFF') && dark.includes('#0A111F') && !light.includes('<script>') && !/\p{Extended_Pictographic}/u.test(light));
 console.log('smoke ok');
