@@ -23,7 +23,10 @@
       "preload.js",
       "lib/**",
       "renderer/**",
-      "package.json"
+      "package.json",
+      "!node_modules/canvas/**",
+      "!node_modules/pdfjs-dist/{build,web,types,image_decoders}/**",
+      "!node_modules/pdfjs-dist/legacy/web/**"
     ],
     "win": {
       "target": [
@@ -38,7 +41,10 @@
     },
     "portable": {
       "artifactName": "DentalRadiologyCenter-${version}-portable.${ext}"
-    }
+    },
+    "asar": false,
+    "npmRebuild": false,
+    "nodeGypRebuild": false
   },
   "dependencies": {
     "@tesseract.js-data/eng": "^1.0.0",
