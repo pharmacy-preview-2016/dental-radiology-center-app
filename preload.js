@@ -1,0 +1,29 @@
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
+
+const call = async (ch, ...args) => {
+  const r = await ipcRenderer.invoke(ch, ...args);
+  if (!r.ok) throw new Error(r.error);
+  return r.value;
+};
+
+contextBridge.exposeInMainWorld('api', {
+  getDb: () => call('db:get'),
+  dataDir: () => call('db:dataDir'),
+  savePatient: (p) => call('patient:save', p),
+  archivePatients: (ids, v) => call('patient:archive', ids, v),
+  deletePatients: (ids) => call('patient:delete', ids),
+  saveDoctor: (d) => call('doctor:save', d),
+  deleteDoctor: (id) => call('doctor:delete', id),
+  saveSettings: (s) => call('settings:save', s),
+  loadDemo: () => call('demo:load'),
+  pickFiles: (kind) => call('files:pick', kind),
+  describeFiles: (paths) => call('files:describe', paths),
+  pathOf: (file) => webUtils.getPathForFile(file),
+  addFiles: (pid, paths, asPhoto) => call('files:add', pid, paths, asPhoto),
+  removeFile: (pid, fid) => call('files:remove', pid, fid),
+  openFile: (stored) => call('files:open', stored),
+  revealFile: (stored) => call('files:reveal', stored),
+  dataUrl: (stored) => call('files:dataUrl', stored),
+  openDataFolder: () => call('folder:open'),
+  exportBackup: () => call('backup:export'),
+});

@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html dir="rtl" lang="ar">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; font-src 'self'; script-src 'self'">
+<title>نظام مركز أشعة الأسنان</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="win">
+  <div class="titlebar">
+    <div class="logo"><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="#052b26" stroke-width="2.4" stroke-linecap="round"><path d="M12 3v18M5 8c2-2.5 4.5-3.5 7-3.5S17 5.5 19 8M7 21c1.5-4 3-6 5-6s3.5 2 5 6"/></svg></div>
+    <div><span class="appname" id="centerName"></span> <span class="appsub">نظام إدارة الحالات والصور</span></div>
+  </div>
+  <div class="tabs" id="tabs"></div>
+  <div class="content" id="content"></div>
+  <div class="statusbar"><span class="g"><span class="dot" style="background:var(--green)"></span>قاعدة البيانات محلية</span><span id="sbInfo"></span><span style="margin-right:auto" id="sbVer">الإصدار 0.1</span></div>
+</div>
+<div id="modalRoot"></div>
+<div id="toast" class="toast"></div>
+<script src="app.js"></script>
+</body>
+</html>
