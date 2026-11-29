@@ -153,7 +153,7 @@ function renderPatients(archive) {
   const need = () => { if (!ids().length) { toast('اختار مريض الأول', true); return false; } return true; };
   if ($('#bAdd')) $('#bAdd').onclick = () => openPatientForm(null);
   if ($('#bEdit')) $('#bEdit').onclick = () => { if (S.sel) openPatientForm(sel); else toast('اختار مريض الأول', true); };
-  if ($('#bImport')) $('#bImport').onclick = () => { if (S.sel) openImport(sel); else toast('اختار مريض الأول', true); };
+  if ($('#bImport')) $('#bImport').onclick = () => { if (S.sel) openUpload(sel); else toast('اختار مريض الأول', true); };
   if ($('#bReport')) $('#bReport').onclick = () => { if (S.sel) openReport(sel); else toast('اختار مريض الأول', true); };
   if ($('#bArch')) $('#bArch').onclick = async () => { if (!need()) return; try { const n = ids().length; await refresh(await window.api.archivePatients(ids(), true)); S.multi.clear(); toast(`تمت الأرشفة (${n})`); } catch (e) { fail(e); } };
   if ($('#bRestore')) $('#bRestore').onclick = async () => { if (!need()) return; try { await refresh(await window.api.archivePatients(ids(), false)); S.multi.clear(); toast('تم الاسترجاع'); } catch (e) { fail(e); } };
@@ -248,7 +248,7 @@ function openPatientForm(p) {
       let data = res.data;
       if (photoPath && st.exam.has('فوتو')) { const r = await window.api.addFiles(res.id, [photoPath], true); data = r.data; }
       close(); S.sel = res.id; S.tab = 'patients'; await refresh(data); toast(p ? 'تم حفظ التعديل' : 'تمت إضافة المريض');
-      if (thenImport) openImport(S.db.patients.find((x) => x.id === res.id));
+      if (thenImport) openUpload(S.db.patients.find((x) => x.id === res.id));
     } catch (e) { fail(e); }
   };
   $('#save').onclick = () => submit(false);
@@ -257,7 +257,7 @@ function openPatientForm(p) {
   $('#fName').focus();
 }
 
-function openImport(p) {
+function openUpload(p) {
   let staged = []; // {path,name,size,kind}
   const close = modal(`
   <div class="ch"><div class="avatar">${esc(p.name.trim()[0] || '؟')}</div><div style="flex:1"><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.doctor)} · ${p.examTypes.join(' + ')}</div></div><span class="stepchip">رفع الصور</span></div>
