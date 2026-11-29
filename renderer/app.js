@@ -147,7 +147,7 @@ function renderPatients(archive) {
       else { S.multi.clear(); S.sel = id; }
       S.previewFile = null; renderPatients(archive);
     };
-    tr.ondblclick = () => { if (!archive) openPatientForm(S.db.patients.find((p) => p.id === tr.dataset.id)); };
+    tr.ondblclick = () => { openCase(tr.dataset.id, 'images'); };
   });
   const ids = () => (S.multi.size ? [...S.multi] : S.sel ? [S.sel] : []);
   const need = () => { if (!ids().length) { toast('اختار مريض الأول', true); return false; } return true; };
@@ -172,6 +172,7 @@ function renderSide(p, archive) {
   if (!p) { side.innerHTML = `<div class="ph">${svg('img', 15)}معاينة الحالة</div><div class="empty big">اختار مريض من القايمة عشان تشوف تفاصيله وصوره</div>`; return; }
   const pf = S.previewFile ? [...p.files, p.photo].filter(Boolean).find((f) => f.id === S.previewFile) : null;
   side.innerHTML = `<div class="ph">${svg('img', 15)}معاينة الحالة</div>
+  <button class="btn primary opencase" id="openCase">${svg('img', 14)}فتح شاشة الحالة (صور + نتائج)</button>
   <div class="preview" id="pv">${pf ? '' : '<div class="pvhint">اختار ملف من القايمة تحت للمعاينة</div>'}${pf ? `<span class="tag badge ${kindClass(pf.kind)}">${pf.kind}</span><span class="cap">${esc(pf.name)}</span>` : ''}</div>
   <div class="scroll">
   <div class="kv"><span class="k">المريض</span><span class="v">${esc(p.name)}</span></div>
@@ -185,6 +186,7 @@ function renderSide(p, archive) {
   </div>
   ${pf ? `<div class="factions"><button class="btn ghost sm" id="fOpen">فتح</button><button class="btn ghost sm" id="fReveal">إظهار في المجلد</button>${pf === p.photo || archive ? '' : '<button class="btn ghost sm danger" id="fDel">حذف الملف</button>'}</div>` : ''}
   </div>`;
+  if ($('#openCase')) $('#openCase').onclick = () => openCase(p.id, 'images');
   $$('.frow', side).forEach((r) => (r.onclick = () => { S.previewFile = r.dataset.f; renderSide(p, archive); }));
   if (pf) {
     const pv = $('#pv');
@@ -255,41 +257,6 @@ function openPatientForm(p) {
   if ($('#saveImp')) $('#saveImp').onclick = () => submit(true);
   sync();
   $('#fName').focus();
-}
-
-function openUpload(p) {
-  let staged = []; // {path,name,size,kind}
-  const close = modal(`
-  <div class="ch"><div class="avatar">${esc(p.name.trim()[0] || '؟')}</div><div style="flex:1"><div class="t1">${esc(p.name)}</div><div class="t2">${esc(p.doctor)} · ${p.examTypes.join(' + ')}</div></div><span class="stepchip">رفع الصور</span></div>
-  <div class="cb1">
-    <div class="drop" id="drop"><div class="di">${svg('upload', 26)}</div><div class="dt1">اسحب الملفات هنا أو دوس للاختيار</div><div class="dt2">الصيغة الأساسية للأشعة</div><span class="dt3">DICOM (.dcm) · الأساسي</span><div class="dt2" style="margin-top:2px">JPG و PNG مقبولين كاحتياطي</div></div>
-    <div class="flist"><div class="fh">الملفات اللي هتترفع <span id="cnt"></span></div><div class="fbody" id="fbody"></div></div>
-    <div id="pngNote"></div>
-  </div>
-  <div class="cf"><button class="btn primary" id="go">حفظ في الأرشيف</button><button class="btn ghost" id="cancel">إلغاء</button></div>`, 'wide');
-  const draw = () => {
-    $('#cnt').textContent = staged.length ? `${staged.length} ملف` : '';
-    $('#fbody').innerHTML = staged.map((f, i) => `<div class="irow"><span class="badge ${kindClass(f.kind)}">${f.kind || '؟'}</span><div><div class="fn">${esc(f.name)}</div><div class="fm">${fmtSize(f.size)}${f.kind ? '' : ' · صيغة غير مدعومة، هتتتجاهل'}</div></div><span class="st">${f.kind === 'PNG' ? '<span class="chip c-wait">احتياطي</span>' : ''}<button class="x" data-i="${i}">${svg('x', 14)}</button></span></div>`).join('') || '<div class="empty">لسه ماتحددش ملفات</div>';
-    $$('#fbody .x').forEach((b) => (b.onclick = () => { staged.splice(+b.dataset.i, 1); draw(); }));
-    $('#pngNote').innerHTML = staged.some((f) => f.kind === 'PNG') ? `<div class="note">${svg('doc', 14)}PNG بيتحفظ كنسخة احتياطية بس. لو عندك نسخة DICOM من نفس الأشعة ارفعها لأنها بتحفظ التفاصيل الأصلية.</div>` : '';
-  };
-  const add = (list) => { list.forEach((f) => { if (!staged.some((s) => s.path === f.path)) staged.push(f); }); draw(); };
-  $('#drop').onclick = async () => { try { add(await window.api.pickFiles('images')); } catch (e) { fail(e); } };
-  const drop = $('#drop');
-  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('over'); };
-  drop.ondragleave = () => drop.classList.remove('over');
-  drop.ondrop = async (e) => { e.preventDefault(); drop.classList.remove('over'); try { add(await window.api.describeFiles([...e.dataTransfer.files].map((f) => window.api.pathOf(f)))); } catch (er) { fail(er); } };
-  $('#cancel').onclick = close;
-  $('#go').onclick = async () => {
-    const ok = staged.filter((f) => f.kind);
-    if (!ok.length) return toast('اختار ملف DICOM أو JPG أو PNG الأول', true);
-    try {
-      const r = await window.api.addFiles(p.id, ok.map((f) => f.path), false);
-      close(); S.sel = p.id; await refresh(r.data);
-      toast(`تم حفظ ${r.added.length} ملف في الأرشيف${r.rejected.length ? ` · اتجاهل ${r.rejected.length}` : ''}`);
-    } catch (e) { fail(e); }
-  };
-  draw();
 }
 
 // ------------------------------------------------------------ doctors

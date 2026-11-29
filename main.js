@@ -135,7 +135,15 @@ app.whenReady().then(() => {
     return r.canceled ? [] : r.filePaths.map((p) => ({ path: p, name: path.basename(p), size: fs.statSync(p).size, kind: store.classify(p) }));
   }));
   ipcMain.handle('files:describe', wrap((paths) => paths.map((p) => ({ path: p, name: path.basename(p), size: fs.statSync(p).size, kind: store.classify(p) }))));
-  ipcMain.handle('files:add', wrap((pid, paths, asPhoto) => store.addFiles(pid, paths, asPhoto)));
+  ipcMain.handle('files:add', wrap((pid, paths, asPhoto, types) => store.addFiles(pid, paths, asPhoto, types)));
+  ipcMain.handle('files:setType', wrap((pid, fid, t) => store.setFileType(pid, fid, t)));
+  ipcMain.handle('files:pixels', wrap((stored) => require('./lib/dicom').readDicomPixels(store.fullPath(stored))));
+  ipcMain.handle('files:thumb', wrap((p) => {
+    const img = nativeImage.createFromPath(p);
+    if (img.isEmpty()) return null;
+    const sz = img.getSize(), w = Math.min(260, sz.width);
+    return 'data:image/png;base64,' + img.resize({ width: w, quality: 'good' }).toPNG().toString('base64');
+  }));
   ipcMain.handle('files:remove', wrap((pid, fid) => store.removeFile(pid, fid)));
   ipcMain.handle('files:open', wrap(async (stored) => { const e = await shell.openPath(store.fullPath(stored)); if (e) throw new Error(e); }));
   ipcMain.handle('files:reveal', wrap((stored) => shell.showItemInFolder(store.fullPath(stored))));

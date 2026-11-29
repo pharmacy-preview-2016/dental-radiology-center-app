@@ -155,7 +155,7 @@ async function openReport(p) {
   const syncTheme = () => $$('#thseg .o').forEach((o) => o.classList.toggle('on', o.dataset.t === theme));
   $$('#thseg .o').forEach((o) => (o.onclick = () => { theme = o.dataset.t; syncTheme(); preview(); }));
   const flush = () => { clearTimeout(saveTimer); return window.api.saveReport(p.id, rep).then((r) => { p.report = r; }); };
-  $('#rClose').onclick = async () => { try { await flush(); } catch (e) {} clearTimeout(timer); root.innerHTML = ''; refresh(); };
+  $('#rClose').onclick = async () => { try { await flush(); } catch (e) {} clearTimeout(timer); root.innerHTML = ''; refresh().then(() => { if (window.afterReportClose) window.afterReportClose(); }); };
   const menu = $('#pdfMenu');
   $('#rPdf').onclick = (e) => { e.stopPropagation(); menu.classList.toggle('open'); };
   root.addEventListener('click', () => menu.classList.remove('open'));
