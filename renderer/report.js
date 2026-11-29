@@ -192,8 +192,8 @@ function openImport(getRep, onApply) {
   host.className = 'imodal';
   document.querySelector('.rview').appendChild(host);
   const TABS = {
-    excel: { label: 'Excel', icon: 'doc', btn: 'اختيار ملف Excel', hint: 'اسم القياس وجنبه أو تحته القيمة (مثلا صف أسماء وتحته صف قيم). الإكسل مفيهوش مدى طبيعي، المدى بيفضل من التقرير.' },
-    pdf: { label: 'PDF فيه نص', icon: 'pdf', btn: 'اختيار ملف PDF', hint: 'بندور على اسم القياس (مثلا SNA) ونقرا الرقم اللي بعده. لو الـ PDF فيه مدى طبيعي أو سماحية (مثلا 79-85 أو 82 ± 3) بنعرضها كاقتراح وإنت اللي تقرر.' },
+    excel: { label: 'Excel', icon: 'doc', btn: 'اختيار ملف Excel', hint: 'اسم القياس وجنبه أو تحته القيمة (مثلا صف أسماء وتحته صف قيم). لو الشيت فيه أعمدة Min و Max أو Normal أو Mean و SD أو مدى جنب القيمة، بنقراه ونطبقه لحالة المريض.' },
+    pdf: { label: 'PDF فيه نص', icon: 'pdf', btn: 'اختيار ملف PDF', hint: 'بندور على اسم القياس (مثلا SNA) ونقرا الرقم اللي بعده. لو الـ PDF فيه مدى طبيعي (مثلا 79-85 أو 82 ± 3 أو 135 (125-145)) بنقراه ونطبقه على حالة المريض دي. لو الـ PDF صورة ممسوحة بنقراه تلقائي بالـ OCR (أبطأ شوية).' },
     image: { label: 'صورة (OCR)', icon: 'img', btn: 'اختيار صورة', hint: 'اختياري وأبطأ وأقل دقة من التاني. بيشتغل في الخلفية، ممكن توقفه في أي وقت وتكتب القيم يدوي.' },
   };
   let tab = 'excel', props = null, busy = false, file = '';
@@ -214,24 +214,25 @@ function openImport(getRep, onApply) {
   };
   const resultHtml = () => {
     if (!props.length) return '<div class="hint" style="padding:10px">ملقيناش أي قياس معروف في الملف. جرّب تضيف اسم بديل من "الأسماء البديلة" تحت، أو اكتب القيم يدوي.</div>';
-    return `<div class="hint" style="margin:4px 0">لقينا ${props.length} قياس. راجع القيم، عدّل أو شيل علامة اللي مش عايزه، وبعدين أكّد.</div>
-    <table class="itbl"><thead><tr><th></th><th>القياس في التقرير</th><th>الصفحة</th><th>لقيناه كـ</th><th>القيمة</th><th>مدى مقترح</th></tr></thead><tbody>${props.map((p, i) => `<tr data-i="${i}"><td><input type="checkbox" data-on ${p.on ? 'checked' : ''}></td><td class="ltr"><b>${esc(p.name)}</b></td><td class="ltr">${esc(p.pageTitle)}</td><td class="ltr" title="${esc(p.where)}">${esc(p.label)}</td><td><input class="inp ltr" data-v value="${esc(p.value)}"></td><td>${p.min !== '' || p.max !== '' ? `<label class="chk sm"><input type="checkbox" data-rg ${p.useRange ? 'checked' : ''}><span class="ltr">${esc(p.min)} – ${esc(p.max)}</span></label>` : '<span class="hint">-</span>'}</td></tr>`).join('')}</tbody></table>
-    <div class="irow" style="margin-top:8px"><button class="btn primary" id="iApply">${svg('save', 14)}تأكيد وإضافة للتقرير</button><span class="hint">المدى المقترح بيتطبق بس لو علّمت عليه.</span></div>`;
+    return `<div class="hint" style="margin:4px 0">لقينا ${props.length} قياس${props.some((p) => p.check) ? ` (${props.filter((p) => p.check).length} متعلّم عليهم "راجع القيمة" لأن قراءة الصورة مكانتش ثابتة)` : ''}. راجع القيم، عدّل أو شيل علامة اللي مش عايزه، وبعدين أكّد.</div>
+    <table class="itbl"><thead><tr><th></th><th>القياس في التقرير</th><th>الصفحة</th><th>لقيناه كـ</th><th>القيمة</th><th>المدى الطبيعي من الملف</th></tr></thead><tbody>${props.map((p, i) => `<tr data-i="${i}" ${p.check ? 'style="background:rgba(245,166,35,.13)"' : ''}><td><input type="checkbox" data-on ${p.on ? 'checked' : ''}></td><td class="ltr"><b>${esc(p.name)}</b></td><td class="ltr">${esc(p.pageTitle)}</td><td class="ltr" title="${esc(p.where)}">${esc(p.label)}${p.check ? ' <b style="color:#F5A623;font-size:11px">راجع القيمة</b>' : ''}</td><td><input class="inp ltr" data-v value="${esc(p.value)}"></td><td>${p.min !== '' || p.max !== '' ? `<label class="chk sm" dir="ltr"><input type="checkbox" data-rg ${p.useRange ? 'checked' : ''}><input class="inp ltr" data-mn value="${esc(p.min)}" style="width:62px"><span>–</span><input class="inp ltr" data-mx value="${esc(p.max)}" style="width:62px"></label>` : '<span class="hint">-</span>'}</td></tr>`).join('')}</tbody></table>
+    <div class="irow" style="margin-top:8px"><button class="btn primary" id="iApply">${svg('save', 14)}تأكيد وإضافة للتقرير</button><span class="hint">المدى الطبيعي بيتاخد من الملف لحالة المريض ده بس، وتقدر تشيل العلامة أو تعدّله بعدين.</span></div>`;
   };
   const wireResults = () => {
     $$('#iRes tbody tr', host).forEach((tr) => {
       const p = props[+tr.dataset.i];
       $('[data-on]', tr).onchange = (e) => { p.on = e.target.checked; };
       $('[data-v]', tr).oninput = (e) => { p.value = e.target.value; };
+      if ($('[data-mn]', tr)) { $('[data-mn]', tr).oninput = (e) => { p.min = e.target.value.trim(); }; $('[data-mx]', tr).oninput = (e) => { p.max = e.target.value.trim(); }; }
       const rg = $('[data-rg]', tr); if (rg) rg.onchange = (e) => { p.useRange = e.target.checked; };
     });
     const ap = $('#iApply', host);
     if (ap) ap.onclick = () => {
       const r = getRep(); let n = 0;
-      props.filter((p) => p.on && String(p.value).trim() !== '').forEach((p) => {
+      props.filter((p) => p.on && (String(p.value).trim() !== '' || (p.useRange && (p.min !== '' || p.max !== '')))).forEach((p) => {
         const pg = r.pages.find((x) => x.id === p.pageId); const row = pg && pg.groups && pg.groups[p.gi] && pg.groups[p.gi].rows[p.ri];
         if (!row || row.name !== p.name) return;
-        row.value = String(p.value).trim(); n++;
+        if (String(p.value).trim() !== '') row.value = String(p.value).trim(); n++;
         if (p.useRange) { row.min = p.min; row.max = p.max; row.range = ''; }
       });
       host.remove(); onApply(); toast(n ? `تمت إضافة ${n} قيمة للتقرير` : 'مفيش قيم اتضافت');
@@ -242,7 +243,7 @@ function openImport(getRep, onApply) {
     try {
       const r = await window.api.importRun(tab, getRep());
       busy = false;
-      if (r) { file = r.file; props = r.proposals.map((p) => Object.assign({ useRange: false }, p)); }
+      if (r) { file = r.file; props = r.proposals.map((p) => Object.assign({}, p)); }
     } catch (e) { busy = false; props = null; toast(e.message || 'فشل الاستيراد', true); }
     draw();
   };

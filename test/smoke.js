@@ -58,4 +58,18 @@ assert.strictEqual(tx[0].value, '80.6'); assert.strictEqual(tx[0].min, '79'); as
 assert.strictEqual(imp.parseText('nothing here 12', tg).length, 0);
 const ov = buildHtml({ patient: s3.getPatient(pid), report: saved, center: 'مركز', theme: 'light', fontsCss: '', images: {}, qr: '<svg id="qrx"></svg>', caseCode: 'DRC-ABC', signerName: 'Dr X' });
 assert.ok(ov.includes('DRC-ABC') && ov.includes('Dr X') && ov.includes('out of range') && ov.includes('id="qrx"'));
+// per-case ranges come from the file
+const cr = (t) => { const g = imp.consumeRange(t, true); return g && [g.min, g.max].join('|'); };
+assert.strictEqual(cr('77-83\u00b0 78.4'), '77|83'); assert.strictEqual(cr('-4 - -2mm'), '-4|-2'); assert.strictEqual(cr('-5to +1mm'), '-5|1');
+assert.strictEqual(cr('130 (120-140\u00b0) 133'), '120|140'); assert.strictEqual(cr('< 3\u00b0 1.8'), '|3'); assert.strictEqual(cr('~1.00 (\u00b10.15) 1.01'), '0.85|1.15');
+assert.strictEqual(cr('1.00 (ref) 1.0'), '|');
+const rt = imp.toProposal(imp.parseText('MEASUREMENT NORMAL RANGE VALUE\nSNA 77-83\u00b0 78.4\u00b0\nLateral R Fifth 1.00 0.94', tg));
+assert.deepStrictEqual([rt[0].value, rt[0].min, rt[0].max, rt[1].value, rt[1].min], ['78.4', '77', '83', '0.94', '']);
+const xr = imp.toProposal(imp.parseRows([['Measurement', 'Value', 'Min', 'Max'], ['SNA', 78.4, 77, 83], ['Interincisal', 151, 120, 140]], tg));
+assert.deepStrictEqual([xr[0].min, xr[0].max, xr[1].min, xr[1].max], ['77', '83', '120', '140']);
+const xm = imp.toProposal(imp.parseRows([['Name', 'Mean', 'SD', 'Value'], ['SNB', 80, 3, 72]], tg));
+assert.deepStrictEqual([xm[0].min, xm[0].max, xm[0].value], ['77', '83', '72']);
+const vt = imp.toProposal(imp.voteParse(['SNA 77-83 78.4', 'SNA 77-83 784', 'SNA 77-83 78.4'], tg));
+assert.strictEqual(vt[0].value, '78.4'); assert.strictEqual(vt[0].check, false);
+assert.strictEqual(imp.toProposal(imp.voteParse(['SNA 77-83 71', 'SNA 77-83 784', 'SNA 77-83 7.8'], tg))[0].check, true);
 console.log('smoke ok');

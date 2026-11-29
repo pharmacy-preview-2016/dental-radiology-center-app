@@ -202,16 +202,45 @@ app.whenReady().then(() => {
 
   // ---- measurement import (one entry per source type; the type is chosen by the user's tab, never guessed)
   let ocrChild = null;
-  const runOcr = (file) => new Promise((resolve, reject) => {
+  const runOcr = (files, limitMs) => new Promise((resolve, reject) => {
+    files = [].concat(files);
     let out = '', done = false;
-    const child = spawn(process.execPath, [path.join(__dirname, 'lib', 'ocr-worker.js'), file], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), windowsHide: true });
+    const child = spawn(process.execPath, [path.join(__dirname, 'lib', 'ocr-worker.js'), ...files], { env: Object.assign({}, process.env, { ELECTRON_RUN_AS_NODE: '1' }), windowsHide: true });
     ocrChild = child;
     const finish = (fn, v) => { if (done) return; done = true; clearTimeout(timer); ocrChild = null; fn(v); };
-    const timer = setTimeout(() => { try { child.kill(); } catch (e) {} finish(reject, new Error('القراءة من الصورة أخدت وقت طويل وتم إيقافها. اكتب القيم يدوي أو جرّب صورة أوضح.')); }, 120000);
+    const timer = setTimeout(() => { try { child.kill(); } catch (e) {} finish(reject, new Error('القراءة من الصورة أخدت وقت طويل وتم إيقافها. اكتب القيم يدوي أو جرّب صورة أوضح.')); }, limitMs || 120000);
     child.stdout.on('data', (d) => { out += d; });
     child.on('error', (e) => finish(reject, e));
     child.on('close', () => { try { const j = JSON.parse(out); j.error ? finish(reject, new Error(j.error)) : finish(resolve, j.text); } catch (e) { finish(reject, new Error('تم إلغاء القراءة')); } });
   });
+  // Draw the pages of an image-only PDF to PNG files (hidden window, no network, nothing leaves the computer).
+  const renderPdfPages = async (file, width) => {
+    const root = path.join(__dirname, 'node_modules', 'pdfjs-dist', 'legacy', 'build');
+    const w = new BrowserWindow({ show: false, webPreferences: { sandbox: false, nodeIntegration: false, contextIsolation: true, webSecurity: true } });
+    try {
+      const html = path.join(os.tmpdir(), 'drc-pdf-' + Date.now() + '.html');
+      fs.writeFileSync(html, '<!doctype html><meta charset="utf-8"><script src="' + require('url').pathToFileURL(path.join(root, 'pdf.js')).href + '"></script>');
+      await w.loadFile(html);
+      try { fs.unlinkSync(html); } catch (e) {}
+      const b64 = fs.readFileSync(file).toString('base64');
+      const workerUrl = require('url').pathToFileURL(path.join(root, 'pdf.worker.js')).href;
+      const urls = await w.webContents.executeJavaScript(`(async () => {
+        pdfjsLib.GlobalWorkerOptions.workerSrc = ${JSON.stringify(workerUrl)};
+        const bin = atob(${JSON.stringify(b64)}); const data = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) data[i] = bin.charCodeAt(i);
+        const doc = await pdfjsLib.getDocument({ data, isEvalSupported: false }).promise;
+        const out = [];
+        for (let i = 1; i <= Math.min(doc.numPages, 12); i++) {
+          const pg = await doc.getPage(i); const v0 = pg.getViewport({ scale: 1 }); const sc = Math.max(1.5, Math.min(4, ${width} / v0.width));
+          const vp = pg.getViewport({ scale: sc }); const c = document.createElement('canvas'); c.width = Math.floor(vp.width); c.height = Math.floor(vp.height);
+          const ctx = c.getContext('2d'); ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, c.width, c.height);
+          await pg.render({ canvasContext: ctx, viewport: vp }).promise;
+          { const im = ctx.getImageData(0, 0, c.width, c.height), px = im.data; for (let k = 0; k < px.length; k += 4) { const l = 0.3 * px[k] + 0.59 * px[k + 1] + 0.11 * px[k + 2]; const b = l < 175 ? 0 : 255; px[k] = px[k + 1] = px[k + 2] = b; } ctx.putImageData(im, 0, 0); }
+          out.push(c.toDataURL('image/png'));
+        }
+        return out; })()`);
+      return urls.map((u, i) => { const f = path.join(os.tmpdir(), 'drc-pg-' + Date.now() + '-' + i + '.png'); fs.writeFileSync(f, Buffer.from(u.split(',')[1], 'base64')); return f; });
+    } finally { w.destroy(); }
+  };
   ipcMain.handle('import:cancel', wrap(() => { if (ocrChild) { try { ocrChild.kill(); } catch (e) {} } return true; }));
   ipcMain.handle('import:aliases', wrap(() => store.data.settings.aliases || {}));
   ipcMain.handle('import:saveAliases', wrap((a) => store.saveAliases(a)));
@@ -229,10 +258,31 @@ app.whenReady().then(() => {
     let found, chars = 0;
     if (kind === 'excel') found = imp.parseRows(imp.readExcel(file), tg);
     else {
-      const text = kind === 'pdf' ? await imp.readPdfText(file) : await runOcr(file);
+      let text, via = 'text';
+      if (kind === 'pdf') {
+        text = await imp.readPdfText(file);
+        if (text.replace(/\s+/g, '').length < 20) { // image-only PDF: draw each page, then read it with OCR
+          const texts = [];
+          for (const w of [1400, 1900, 2400]) {
+            const pages = await renderPdfPages(file, w);
+            try { texts.push(await runOcr(pages, 300000)); } finally { pages.forEach((f) => { try { fs.unlinkSync(f); } catch (e) {} }); }
+          }
+          via = 'ocr'; chars = texts[0].length;
+          return { file: path.basename(file), proposals: imp.toProposal(imp.voteParse(texts, tg)), chars, via };
+        }
+      } else {
+        const texts = [];
+        for (const w of [1400, 1900, 2400]) {
+          const img = nativeImage.createFromPath(file); if (img.isEmpty()) throw new Error('الصورة مش مقروءة');
+          const f2 = path.join(os.tmpdir(), 'drc-img-' + Date.now() + '-' + w + '.png');
+          fs.writeFileSync(f2, img.resize({ width: w, quality: 'best' }).toPNG());
+          try { texts.push(await runOcr(f2, 200000)); } finally { try { fs.unlinkSync(f2); } catch (e) {} }
+        }
+        return { file: path.basename(file), proposals: imp.toProposal(imp.voteParse(texts, tg)), chars: texts[0].length, via: 'ocr' };
+      }
       chars = text.length;
-      if (kind === 'pdf' && text.replace(/\s+/g, '').length < 20) throw new Error('الـ PDF ده مفيهوش نص (غالبًا صورة ممسوحة). استخدم تبويب "صورة" أو اكتب يدوي.');
       found = imp.parseText(text, tg);
+      return { file: path.basename(file), proposals: imp.toProposal(found), chars, via };
     }
     return { file: path.basename(file), proposals: imp.toProposal(found), chars };
   }));
